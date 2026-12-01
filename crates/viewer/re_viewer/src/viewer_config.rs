@@ -37,22 +37,10 @@ pub struct ViewerConfig {
     /// How many artifacts to prefetch at once; `0` (or absent) = automatic.
     pub rrd_artifacts_prefetch: usize,
 
-    /// Where the "Diagnose" buttons send the user, and where datasets opened from the console
-    /// get their reads signed: the curation console (an origin-relative path or a full URL).
-    /// Absent or empty = derived on the web from where the viewer is mounted (`/rerun/` → the
-    /// origin root, the origin root → `/curation`, see `re_viewer_context::daft_link`); no
-    /// buttons natively.
-    pub daft_url: String,
-
     /// The deployment's web viewer address, used as the base of "Web viewer" share links
     /// in the native viewer (the web viewer uses its own page address instead).
     /// Absent = links carry the `https://web_viewer_dns/` placeholder to fill in by hand.
     pub web_viewer_url: String,
-
-    /// Lifetime (seconds, 60–3600) asked for each URL the curation console presigns for a
-    /// dataset opened from its "Visualize" link. `0` (or absent) = 30 minutes; set it to 60
-    /// to watch re-signing happen.
-    pub curator_sign_ttl: u32,
 }
 
 impl Default for ViewerConfig {
@@ -67,9 +55,7 @@ impl Default for ViewerConfig {
             tos_rrd_artifacts_url: String::new(),
             tos_rrd_artifacts_region: String::new(),
             rrd_artifacts_prefetch: 0,
-            daft_url: String::new(),
             web_viewer_url: String::new(),
-            curator_sign_ttl: 0,
         }
     }
 }
@@ -77,37 +63,6 @@ impl Default for ViewerConfig {
 impl ViewerConfig {
     pub fn has_tos_credentials(&self) -> bool {
         !self.tos_access_key.is_empty() && !self.tos_secret_key.is_empty()
-    }
-
-    /// Access to a dataset registered in the curation console, every read presigned by the
-    /// console with the key bound to the registration — no key in the viewer.
-    ///
-    /// `None` when that is not possible: natively (the signing request rides on the
-    /// console's same-origin login, which only the web viewer has), or when `daft_url` puts
-    /// the console on another origin (it refuses cross-site requests). The caller then
-    /// opens the dataset the old way.
-    pub fn curator_access(
-        &self,
-        region: &str,
-        dataset_id: &str,
-    ) -> Option<re_data_source::tos::TosAccess> {
-        use re_data_source::tos::curator::DEFAULT_SIGN_TTL_S;
-
-        let api_base = curator_api_base()?;
-        let sign_ttl_s = if self.curator_sign_ttl == 0 {
-            DEFAULT_SIGN_TTL_S
-        } else {
-            self.curator_sign_ttl.clamp(60, 3600)
-        };
-        Some(re_data_source::tos::TosAccess::CuratorDataset(
-            re_data_source::tos::CuratorDatasetAccess {
-                // Only the region matters here: the console decides where the URLs point.
-                endpoint: re_data_source::tos::endpoint_for_region(region, &self.tos_endpoint),
-                dataset_id: dataset_id.to_owned(),
-                api_base,
-                sign_ttl_s,
-            },
-        ))
     }
 
     /// The resolved rrd-artifacts target — `None` when disabled or without TOS credentials.
@@ -137,45 +92,6 @@ impl ViewerConfig {
             prefetch_items: self.rrd_artifacts_prefetch,
         })
     }
-}
-
-/// The curation console's REST base (`/api/v1` for a console at the origin root), when the
-/// console is on the web viewer's own origin; see [`ViewerConfig::curator_access`].
-fn curator_api_base() -> Option<String> {
-    #[cfg(target_arch = "wasm32")]
-    {
-        let base = re_viewer_context::daft_link::base_url()?;
-        let page = re_web::browser::current_page_url().unwrap_or_default();
-        let api_base = curator_api_base_for(&base, &page);
-        if api_base.is_none() {
-            re_log::warn_once!(
-                "The curation console ({base}, `daft_url` in config.json) is on another origin, \
-                 so it cannot sign reads for this viewer — datasets from its \"Visualize\" links \
-                 open with this deployment's own settings instead."
-            );
-        }
-        api_base
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    None
-}
-
-/// The REST base of the console at `base` (a `daft_link::base_url`, ending with `/`) as seen
-/// from the viewer page at `page_url` — `None` when the console is on another origin. An
-/// origin-relative `base` (`/`, `/curation/`) is same-origin by construction.
-#[cfg(any(target_arch = "wasm32", test))]
-fn curator_api_base_for(base: &str, page_url: &str) -> Option<String> {
-    let same_origin = if base.starts_with('/') && !base.starts_with("//") {
-        true
-    } else {
-        let origin = |url: &str| {
-            url::Url::parse(url)
-                .ok()
-                .map(|url| url.origin().ascii_serialization())
-        };
-        origin(base).is_some() && origin(base) == origin(page_url)
-    };
-    same_origin.then(|| format!("{}/api/v1", base.trim_end_matches('/')))
 }
 
 static CONFIG: Mutex<Option<ViewerConfig>> = Mutex::new(None);
@@ -236,7 +152,6 @@ pub fn request() {
                     ViewerConfig::default()
                 }
             };
-            re_viewer_context::daft_link::set_base_url(&parsed.daft_url);
             re_data_source::hf::set_configured_endpoint(&parsed.hf_endpoint);
             *CONFIG.lock() = Some(parsed);
         });
@@ -337,35 +252,6 @@ mod tests {
             ..Default::default()
         };
         assert!(config.rrd_artifacts(false).is_none());
-    }
-
-    /// The sign endpoint follows the console: at the origin root for a viewer under `/rerun/`,
-    /// under `/curation/` for the original layout, and nowhere for a console on another origin.
-    #[test]
-    fn curator_api_base_follows_the_console() {
-        let page = "https://gw.example.com/rerun/?url=tos%3A%2F%2Fb%2Fp%2F";
-        assert_eq!(curator_api_base_for("/", page).as_deref(), Some("/api/v1"));
-        assert_eq!(
-            curator_api_base_for("/curation/", page).as_deref(),
-            Some("/curation/api/v1")
-        );
-        assert_eq!(
-            curator_api_base_for("https://gw.example.com/", page).as_deref(),
-            Some("https://gw.example.com/api/v1")
-        );
-        assert_eq!(
-            curator_api_base_for("https://other.example.com/", page),
-            None
-        );
-        // A protocol-relative URL is not a path on this origin.
-        assert_eq!(curator_api_base_for("//other.example.com/", page), None);
-
-        // The default console of a viewer under /rerun/ is the origin root.
-        let base = re_viewer_context::daft_link::default_base_for("/rerun/");
-        assert_eq!(
-            curator_api_base_for(&base, page).as_deref(),
-            Some("/api/v1")
-        );
     }
 
     #[test]

@@ -65,8 +65,7 @@ impl App {
                 } else {
                     RecentKind::Tos
                 },
-                region: source.access.region(),
-                curator_dataset: source.access.curator_dataset_id().map(ToOwned::to_owned),
+                region: source.credentials.region(),
                 item_count: None,
                 last_opened_unix: now_unix(),
                 open_at_exit: false,
@@ -81,7 +80,6 @@ impl App {
                     url,
                     kind: RecentKind::Hf,
                     region: String::new(),
-                    curator_dataset: None,
                     item_count: None,
                     last_opened_unix: now_unix(),
                     open_at_exit: false,

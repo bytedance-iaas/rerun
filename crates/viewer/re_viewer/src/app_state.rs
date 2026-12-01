@@ -255,9 +255,9 @@ impl AppState {
 
         let egui_ctx = ui.ctx().clone();
 
-        // The Diagnose buttons need the deployment config (`daft_url`), and session restore —
-        // the usual `request()` caller — skips itself when data arrived some other way
-        // (`?url=`, CLI, drop). Idempotent, so just make sure the fetch is kicked off.
+        // The deployment config is needed either way (e.g. the Hugging Face endpoint), and
+        // session restore — the usual `request()` caller — skips itself when data arrived some
+        // other way (`?url=`, CLI, drop). Idempotent, so just make sure the fetch is kicked off.
         crate::viewer_config::request();
 
         // Learn metadata for the "recently opened" list while its streams are active, so the
@@ -774,36 +774,11 @@ impl AppState {
                                 Some(crate::ui::RecentAction::Open(index)) => {
                                     if let Some(recent) = self.recent_datasets.get(index) {
                                         // Re-open via the matching dialog, pre-filled: credential
-                                        // resolution and validation stay in one place. A dataset
-                                        // opened from the curation console needs no dialog: the
-                                        // console signs its reads again (web viewer only).
+                                        // resolution and validation stay in one place.
                                         match recent.kind {
                                             crate::recent_datasets::RecentKind::Tos => {
-                                                let console_location = recent
-                                                    .curator_dataset
-                                                    .as_ref()
-                                                    .filter(|_| cfg!(target_arch = "wasm32"))
-                                                    .and_then(|_| {
-                                                        re_data_source::tos::TosLocation::parse(
-                                                            &recent.url,
-                                                        )
-                                                    });
-                                                if let Some(location) = console_location {
-                                                    command_sender.send_system(
-                                                        SystemCommand::LoadTosDataset {
-                                                            location,
-                                                            region: recent.region.clone(),
-                                                            curator_dataset: recent
-                                                                .curator_dataset
-                                                                .clone(),
-                                                        },
-                                                    );
-                                                } else {
-                                                    self.open_tos_modal.open_prefilled(
-                                                        &recent.url,
-                                                        &recent.region,
-                                                    );
-                                                }
+                                                self.open_tos_modal
+                                                    .open_prefilled(&recent.url, &recent.region);
                                             }
                                             crate::recent_datasets::RecentKind::Hf => {
                                                 self.open_hf_modal.open_prefilled(&recent.url);

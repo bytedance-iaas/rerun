@@ -501,7 +501,7 @@ impl OpenTosModal {
                             command_sender.send_system(SystemCommand::LoadDataSource(
                                 LogDataSource::TosDataset(TosDatasetSource {
                                     location,
-                                    access: credentials.into(),
+                                    credentials,
                                     rrd_artifacts,
                                 }),
                             ));

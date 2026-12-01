@@ -808,25 +808,10 @@ fn app_id_section_ui(ctx: &AppContext<'_>, ui: &mut egui::Ui, local_app_id: &App
 
     let id = ui.make_persistent_id(local_app_id.id());
 
-    // Diagnose in Daft: TOS LeRobot datasets only — `diagnose_url` is `None` for anything
-    // else, and a loose-files repo (MCAP etc.) gets no button either: the curation console
-    // works on LeRobot data, pointing it at anything else can only report failure.
-    // The app id is a normalized form of the dataset URL; resolve the real URL for the
-    // link, and carry the bucket's region along — the console's connection inputs are
-    // exactly URL + region, prefill both and the hand-off is one click.
-    let dataset_url = re_data_source::lerobot_remote::dataset_url_of(app_id.as_str());
-    let link_url = dataset_url.as_deref().unwrap_or_else(|| app_id.as_str());
-    let region = re_data_source::lerobot_remote::dataset_region_of(link_url);
-    let diagnose_url = if re_data_source::lerobot_remote::is_loose_files_repo(app_id.as_str()) {
-        None
-    } else {
-        re_viewer_context::daft_link::diagnose_url(link_url, region.as_deref())
-    };
-
     if !local_app_id.loaded_recordings.is_empty() || streaming {
         if paused {
             // Keep the resume button visible without hovering, so a paused dataset
-            // shows how to get going again. Everything else (Diagnose, close) is
+            // shows how to get going again. Everything else (close) is
             // hover-only, like on the HF dataset rows.
             list_item_content = list_item_content.with_always_show_buttons(true);
         }
@@ -843,7 +828,7 @@ fn app_id_section_ui(ctx: &AppContext<'_>, ui: &mut egui::Ui, local_app_id: &App
                         tr("Pause downloading this dataset", "暂停下载该数据集"),
                     )
                 };
-                // Secondary (gray) like the Diagnose button, so the row's buttons look alike.
+                // Secondary (gray) like the close button, so the row's buttons look alike.
                 if ui
                     .add(re_ui::ReButton::icon(icon.clone()).secondary().small())
                     .on_hover_text(tooltip)
@@ -865,26 +850,6 @@ fn app_id_section_ui(ctx: &AppContext<'_>, ui: &mut egui::Ui, local_app_id: &App
             if resp.clicked() {
                 ctx.command_sender()
                     .send_system(SystemCommand::CloseApp(app_id.clone()));
-            }
-
-            // A labeled, always-visible button (not an icon): this is the entry point
-            // into data curation, it should read as a feature, not as row furniture.
-            // Buttons lay out right-to-left, so adding it last puts it leftmost —
-            // in front of the row furniture, where a feature belongs.
-            if let Some(url) = diagnose_url {
-                let resp = ui
-                    .add(
-                        re_ui::ReButton::new(tr("Diagnose", "质检"))
-                            .secondary()
-                            .small(),
-                    )
-                    .on_hover_text(tr(
-                        "Run data curation on this dataset",
-                        "对该数据集进行数据质检",
-                    ));
-                if resp.clicked() {
-                    ui.open_url(egui::OpenUrl::new_tab(url));
-                }
             }
         });
     }

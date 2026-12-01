@@ -36,8 +36,8 @@ pub enum IntroItem {
         body: &'static str,
     },
 
-    /// A link into this deployment (curation console, SDK downloads) — same-domain
-    /// paths, so web only: `daft_link` returns `None` natively and the card is not built.
+    /// A link into this deployment (SDK downloads) — same-domain paths, so web only:
+    /// `deployment::downloads_url` returns `None` natively and the card is not built.
     DeploymentItem {
         title: &'static str,
         link_label: &'static str,
@@ -76,18 +76,7 @@ fn guide_pages() -> [(&'static str, usize); 2] {
 impl IntroItem {
     fn items(login_enabled: bool) -> Vec<Self> {
         let mut items = Vec::new();
-        if let Some(url) = re_viewer_context::daft_link::base_url() {
-            items.push(Self::DeploymentItem {
-                title: tr("Curate data", "数据质检"),
-                link_label: tr("Open", "打开"),
-                url,
-                body: tr(
-                    "Run quality checks on your Volcengine TOS datasets in the curation console.",
-                    "在质检台里对火山引擎 TOS 数据集做质量检查。",
-                ),
-            });
-        }
-        if let Some(url) = re_viewer_context::daft_link::downloads_url() {
+        if let Some(url) = re_data_source::deployment::downloads_url() {
             items.push(Self::DeploymentItem {
                 title: tr("Get the SDK", "下载 SDK"),
                 link_label: tr("Download", "下载"),

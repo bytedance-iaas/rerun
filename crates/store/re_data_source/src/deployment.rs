@@ -65,6 +65,20 @@ pub fn path(relative: &str) -> String {
     join(&mount_path(), relative)
 }
 
+/// The deployment's SDK download page, `downloads/sdk/` next to the viewer page.
+///
+/// E.g. `/rerun/downloads/sdk/`; nginx serves the wheels there (see deploy/nginx.conf). `None`
+/// natively — a locally installed viewer has no serving deployment to link into, and it came
+/// from that page to begin with.
+pub fn downloads_url() -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        Some(path("downloads/sdk/"))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,11 +97,12 @@ mod tests {
         assert_eq!(mount_path_of("https://example.com/a/b/c/"), "/a/b/c/");
     }
 
-    /// The query string — where the viewer's history and the console's "Visualize" links put the
-    /// dataset URL — never leaks into the mount, slashes and all.
+    /// The query string — where the viewer's history puts the dataset URL — never leaks into
+    /// the mount, slashes and all.
     #[test]
     fn mount_path_ignores_the_query() {
-        let page = "https://example.com/rerun/?url=tos%3A%2F%2Fbucket%2Fprefix%2F%3Fregion%3Dcn-beijing%26curator_dataset%3Dds-1";
+        let page =
+            "https://example.com/rerun/?url=tos%3A%2F%2Fbucket%2Fprefix%2F%3Fregion%3Dcn-beijing";
         assert_eq!(mount_path_of(page), "/rerun/");
         assert_eq!(
             mount_path_of("https://example.com/rerun/?url=tos://bucket/a/b/"),

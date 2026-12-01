@@ -6,16 +6,14 @@ use std::ops::Range;
 use re_log_channel::LogReceiver;
 
 use super::TosLocation;
-use super::client::{TosAccess, TosClient};
+use super::client::{TosClient, TosCredentials};
 use crate::lerobot_remote::{DatasetStore, ListedFile};
 
 /// Everything needed to open a `LeRobot` dataset stored in TOS.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TosDatasetSource {
     pub location: TosLocation,
-
-    /// Local keys, or reads presigned by the Curator console.
-    pub access: TosAccess,
+    pub credentials: TosCredentials,
 
     /// Where to look up / upload converted rrds; `None` disables the artifacts store.
     pub rrd_artifacts: Option<crate::rrd_artifacts::RrdArtifactsConfig>,
@@ -32,9 +30,8 @@ pub async fn ensure_lance_index(
     artifacts: &crate::rrd_artifacts::RrdArtifactsConfig,
 ) -> anyhow::Result<Option<bool>> {
     let store = std::sync::Arc::new(TosStore {
-        client: TosClient::new(source.access.clone(), source.location.bucket.clone()),
+        client: TosClient::new(source.credentials.clone(), source.location.bucket.clone()),
         location: source.location.clone(),
-        console_signed: false,
     });
 
     let crate::lerobot_remote::LanceProbe::Layout(layout) =
@@ -53,10 +50,6 @@ pub async fn ensure_lance_index(
 struct TosStore {
     client: TosClient,
     location: TosLocation,
-
-    /// Console-signed opens come from a "Visualize" link whose registration already knows
-    /// the dataset's format — a non-LeRobot layout (mcap files) is expected, not a surprise.
-    console_signed: bool,
 }
 
 impl DatasetStore for TosStore {
@@ -65,14 +58,11 @@ impl DatasetStore for TosStore {
     }
 
     fn server_index_params(&self) -> Option<crate::lance_index::ServerIndexParams> {
-        let credentials = match self.client.access() {
-            TosAccess::Keys(credentials) => Some(credentials.clone()),
-            TosAccess::CuratorDataset(_) => None,
-        };
+        let credentials = self.client.credentials();
         Some(crate::lance_index::ServerIndexParams {
             dataset_url: self.url(),
-            region: self.client.access().region(),
-            credentials,
+            region: credentials.region(),
+            credentials: Some(credentials.clone()),
         })
     }
 
@@ -150,59 +140,38 @@ impl DatasetStore for TosStore {
         let key = format!("{}{rel_path}", self.location.prefix);
         self.client.get_object_once(&key, Some(range)).await
     }
-
-    fn loose_files_expected(&self) -> bool {
-        self.console_signed
-    }
 }
 
 /// Open a `LeRobot` dataset (or a single data file) in TOS as a streaming log source.
 pub fn stream_lerobot_dataset(source: TosDatasetSource) -> LogReceiver {
     let TosDatasetSource {
         mut location,
-        access,
+        credentials,
         rrd_artifacts,
     } = source;
-    // Remembered for the Diagnose deep link into the curation console: the console
-    // asks for URL + region, and this is the last spot where the region (baked into
-    // the credentials by the open dialog) and the final URL are both in hand. A
-    // console-signed dataset also remembers its registration, for share links.
-    let region = access.region();
-    let curator_dataset_id = access.curator_dataset_id().map(ToOwned::to_owned);
-    let console_signed = curator_dataset_id.is_some();
-    let remember = |url: &str| {
-        crate::lerobot_remote::remember_dataset_region(url, &region);
-        if let Some(dataset_id) = &curator_dataset_id {
-            crate::lerobot_remote::remember_dataset_curator_id(url, dataset_id);
-        }
-    };
-    let client = TosClient::new(access, location.bucket.clone());
+    // Remembered for share links: they carry the bucket's region, and this is the last
+    // spot where the region (baked into the credentials by the open dialog) and the final
+    // URL are both in hand.
+    let region = credentials.region();
+    let client = TosClient::new(credentials, location.bucket.clone());
 
     // A path to a single file (e.g. tos://bucket/path/recording.mcap) is downloaded and run
     // through the regular importers instead of the LeRobot dataset pipeline. Conversion-heavy
     // formats (MCAP) still go through the rrd artifacts store.
     if let Some(file_name) = location.split_off_file_name() {
         let url = format!("{location}{file_name}");
-        remember(&url);
+        crate::lerobot_remote::remember_dataset_region(&url, &region);
         return crate::lerobot_remote::stream_remote_file(
-            TosStore {
-                client,
-                location,
-                console_signed,
-            },
+            TosStore { client, location },
             file_name,
             url,
             rrd_artifacts,
         );
     }
 
-    remember(&location.to_string());
+    crate::lerobot_remote::remember_dataset_region(&location.to_string(), &region);
     crate::lerobot_remote::stream_lerobot_dataset(
-        TosStore {
-            client,
-            location,
-            console_signed,
-        },
+        TosStore { client, location },
         rrd_artifacts,
         crate::lerobot_remote::StreamMode::Viewer,
     )
@@ -213,16 +182,15 @@ pub fn stream_lerobot_dataset(source: TosDatasetSource) -> LogReceiver {
 pub fn convert_lerobot_dataset(source: TosDatasetSource) -> LogReceiver {
     let TosDatasetSource {
         location,
-        access,
+        credentials,
         rrd_artifacts,
     } = source;
-    let client = TosClient::new(access, location.bucket.clone());
+    let client = TosClient::new(credentials, location.bucket.clone());
     crate::lerobot_remote::stream_lerobot_dataset(
         TosStore {
             client,
             location,
             // Conversion only handles LeRobot episodes; the flag is never consulted.
-            console_signed: false,
         },
         rrd_artifacts,
         crate::lerobot_remote::StreamMode::ConvertOnly,

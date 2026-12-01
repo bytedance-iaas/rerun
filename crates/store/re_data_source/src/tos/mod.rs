@@ -10,13 +10,11 @@
 
 pub(crate) mod client;
 pub mod cors;
-pub mod curator;
 pub mod hf_cache;
 mod lerobot_stream;
 pub mod session_credentials;
 
-pub use client::{TosAccess, TosClient, TosCredentials, endpoint_for_region, region_from_endpoint};
-pub use curator::CuratorDatasetAccess;
+pub use client::{TosClient, TosCredentials, endpoint_for_region, region_from_endpoint};
 #[cfg(not(target_arch = "wasm32"))]
 pub use lerobot_stream::ensure_lance_index;
 pub use lerobot_stream::{TosDatasetSource, convert_lerobot_dataset, stream_lerobot_dataset};

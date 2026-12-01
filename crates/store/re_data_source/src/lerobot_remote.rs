@@ -146,14 +146,6 @@ pub trait DatasetStore: Send + Sync {
         range: Range<u64>,
     ) -> impl std::future::Future<Output = anyhow::Result<Vec<u8>>> + Send;
 
-    /// Whether this open already expects a directory of loose data files rather than a
-    /// LeRobot dataset — e.g. a curation-console "Visualize" link, whose registration
-    /// knows the format. The loose-files fallback is then the intended path and skips
-    /// its "not a LeRobot dataset" warning.
-    fn loose_files_expected(&self) -> bool {
-        false
-    }
-
     /// A version identifier of the whole dataset's contents, when the backend knows one that
     /// changes on every dataset modification (e.g. the Lance manifest versions).
     ///
@@ -203,12 +195,6 @@ pub trait DatasetStore {
 
     /// One ranged GET attempt of `[start, end)`.
     async fn get_range_once(&self, rel_path: &str, range: Range<u64>) -> anyhow::Result<Vec<u8>>;
-
-    /// Whether this open already expects a directory of loose data files rather than a
-    /// LeRobot dataset (see the native declaration above).
-    fn loose_files_expected(&self) -> bool {
-        false
-    }
 
     /// A dataset-contents version identifier (see the native declaration above).
     fn dataset_version(&self) -> Option<String> {
@@ -680,11 +666,6 @@ struct StreamState {
     /// e.g. deleting artifacts of the open dataset).
     artifacts_config: Mutex<Option<crate::rrd_artifacts::RrdArtifactsConfig>>,
 
-    /// This stream is a loose-files repo (MCAP etc.), not a `LeRobot` dataset — UI
-    /// affordances that only make sense for `LeRobot` data (e.g. the Daft "Diagnose"
-    /// link) check this via [`is_loose_files_repo`].
-    loose_files: AtomicBool,
-
     pause: PauseState,
 }
 
@@ -727,11 +708,11 @@ static ACTIVE_STREAMS: LazyLock<Mutex<ahash::HashMap<String, Arc<StreamState>>>>
 
 /// TOS bucket regions, keyed by dataset URL, remembered when a stream is opened.
 ///
-/// Exists for the Diagnose deep link into the Daft curation console: the console asks
-/// for URL **and region**, and the region is only known here, at stream-open time (it is
-/// what the user picked in the open dialog, baked into the credentials). Keyed by URL,
-/// not app id, and never evicted — a handful of small strings per session, and the link
-/// must keep working after the stream itself finishes. HF datasets never register.
+/// Exists for share links: they carry URL **and region**, and the region is only known
+/// here, at stream-open time (it is what the user picked in the open dialog, baked into
+/// the credentials). Keyed by URL, not app id, and never evicted — a handful of small
+/// strings per session, and the link must keep working after the stream itself finishes.
+/// HF datasets never register.
 static DATASET_REGIONS: LazyLock<Mutex<ahash::HashMap<String, String>>> =
     LazyLock::new(Default::default);
 
@@ -747,27 +728,6 @@ pub fn remember_dataset_region(dataset_url: &str, region: &str) {
 /// The region a dataset URL was opened from, if it was a TOS dataset.
 pub fn dataset_region_of(dataset_url: &str) -> Option<String> {
     DATASET_REGIONS.lock().get(dataset_url).cloned()
-}
-
-/// Curator console registrations, keyed by dataset URL, remembered when a console-signed
-/// stream is opened ([`crate::tos::TosAccess::CuratorDataset`]).
-///
-/// Same reason as [`DATASET_REGIONS`]: the share link of an open dataset is rebuilt from its
-/// source URL, and without the registration id it would open with the deployment's keys —
-/// or not at all. Never evicted, for the same reason.
-static DATASET_CURATOR_IDS: LazyLock<Mutex<ahash::HashMap<String, String>>> =
-    LazyLock::new(Default::default);
-
-/// Record which console registration a dataset URL was opened as.
-pub fn remember_dataset_curator_id(dataset_url: &str, dataset_id: &str) {
-    DATASET_CURATOR_IDS
-        .lock()
-        .insert(dataset_url.to_owned(), dataset_id.to_owned());
-}
-
-/// The console registration a dataset URL was opened as, if it was opened that way.
-pub fn dataset_curator_id_of(dataset_url: &str) -> Option<String> {
-    DATASET_CURATOR_IDS.lock().get(dataset_url).cloned()
 }
 
 /// Ask the loader of the given recording (if it is a remote dataset item still being loaded)
@@ -1093,15 +1053,6 @@ pub fn dataset_url_of(application_id: &str) -> Option<String> {
         .get(application_id)
         .map(|state| state.dataset_url.lock().clone())
         .filter(|url| !url.is_empty())
-}
-
-/// Whether the given application id belongs to an open loose-files repo (MCAP etc.)
-/// rather than a `LeRobot` dataset. `false` when no stream is active.
-pub fn is_loose_files_repo(application_id: &str) -> bool {
-    ACTIVE_STREAMS
-        .lock()
-        .get(application_id)
-        .is_some_and(|state| state.loose_files.load(Ordering::SeqCst))
 }
 
 /// Whether this recording is a dataset stream's trailing "⋯ N more" placeholder entry
@@ -2233,21 +2184,17 @@ async fn stream_loose_files<S: DatasetStore>(
 ) -> anyhow::Result<()> {
     // Falling back to loose-files mode must be loud: without this, opening a location that
     // merely *contains* importable files looks exactly like a successfully opened dataset,
-    // with no hint that it isn't one. Except when the caller already expects loose files
-    // (a console "Visualize" link for an mcap registration): there this IS the intended
-    // path, and a "not a LeRobot dataset" warning would read as something having gone wrong.
-    if !store.loose_files_expected() {
-        re_log::warn!(
-            "{}",
-            trf!(
-                "Not a LeRobot dataset (no meta/info.json) — showing the {} supported data file(s) \
-                 found at this location instead. Click a file to load it.\nLocation: {dataset_url}",
-                "不是 LeRobot 数据集（缺少 meta/info.json）— 改为显示该位置下找到的 {} 个支持的数据文件。\
-                 点击文件即可加载。\n位置：{dataset_url}",
-                files.len()
-            )
-        );
-    }
+    // with no hint that it isn't one.
+    re_log::warn!(
+        "{}",
+        trf!(
+            "Not a LeRobot dataset (no meta/info.json) — showing the {} supported data file(s) \
+             found at this location instead. Click a file to load it.\nLocation: {dataset_url}",
+            "不是 LeRobot 数据集（缺少 meta/info.json）— 改为显示该位置下找到的 {} 个支持的数据文件。\
+             点击文件即可加载。\n位置：{dataset_url}",
+            files.len()
+        )
+    );
 
     let indices: Vec<usize> = (0..files.len()).collect();
     let names: ahash::HashMap<usize, String> = files
@@ -2316,10 +2263,6 @@ async fn stream_items<S: DatasetStore>(
 
     let guard = StreamGuard::new(&application_id, dataset_url);
     guard.state.n_items.store(total, Ordering::SeqCst);
-    guard.state.loose_files.store(
-        matches!(remote, RemoteDataset::Files { .. }),
-        Ordering::SeqCst,
-    );
     *guard.state.artifacts_config.lock() = rrd_artifacts.clone();
     if let Some(artifacts) = &rrd_artifacts {
         // Settle "may these credentials delete?" up front, so the artifact-management
