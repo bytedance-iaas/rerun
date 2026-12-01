@@ -1,7 +1,7 @@
 {{/*
 Publishes everything the deployment exposes, on ONE host: the platform issues one managed
-*.volceapi.com domain per host, so a single host is what puts the viewer, the curation console and
-the catalog on the same public domain.
+*.volceapi.com domain per host, so a single host is what puts the viewer and the catalog on the
+same public domain.
 
 Two Ingress objects, not one, because the backend-protocol annotation applies to a whole Ingress:
 the plain-HTTP routes below must not be forwarded as gRPC.
@@ -11,23 +11,23 @@ nginx serves the viewer under it and forwards the catalog's plain-HTTP endpoints
 domain root and every other path stay free for whatever else shares the host. Empty keeps the
 original layout (viewer at /, the catalog's HTTP paths routed to it directly).
 */}}
-{{- include "dataverse.apig.validate" . -}}
+{{- include "dataverse-rerun.apig.validate" . -}}
 {{- if .Values.apig.enabled }}
-{{- $basePath := include "dataverse.web.basePath" . }}
+{{- $basePath := include "dataverse-rerun.web.basePath" . }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ include "dataverse.fullname" . }}-web
+  name: {{ include "dataverse-rerun.fullname" . }}-web
   labels:
-    {{- include "dataverse.labels" . | nindent 4 }}
-  {{- with (include "dataverse.apig.annotations" . | trim) }}
+    {{- include "dataverse-rerun.labels" . | nindent 4 }}
+  {{- with (include "dataverse-rerun.apig.annotations" . | trim) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
 spec:
-  ingressClassName: {{ include "dataverse.apig.ingressClassName" . }}
+  ingressClassName: {{ include "dataverse-rerun.apig.ingressClassName" . }}
   rules:
-    - host: {{ include "dataverse.apig.host" . | quote }}
+    - host: {{ include "dataverse-rerun.apig.host" . | quote }}
       http:
         paths:
           {{- if $basePath }}
@@ -37,7 +37,7 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: {{ include "dataverse.rerunName" . }}-web
+                name: {{ include "dataverse-rerun.rerunName" . }}-web
                 port:
                   number: 80
           {{- else }}
@@ -49,36 +49,23 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: {{ include "dataverse.rerunName" . }}-headless
+                name: {{ include "dataverse-rerun.rerunName" . }}-headless
                 port:
                   number: 51234
           - path: /catalog
             pathType: Prefix
             backend:
               service:
-                name: {{ include "dataverse.rerunName" . }}-headless
+                name: {{ include "dataverse-rerun.rerunName" . }}-headless
                 port:
                   number: 51234
           - path: /version
             pathType: Prefix
             backend:
               service:
-                name: {{ include "dataverse.rerunName" . }}-headless
+                name: {{ include "dataverse-rerun.rerunName" . }}-headless
                 port:
                   number: 51234
-          {{- end }}
-          {{- if .Values.curator.enabled }}
-          # One domain, split by path: /curation is the curation console. The gateway does not strip
-          # the prefix — the console registers all of its routes under that path itself
-          # (CURATOR_BASE_PATH). The viewer finds it there on its own at the root layout, and through
-          # DAFT_URL (set by the chart) under a basePath.
-          - path: /curation
-            pathType: Prefix
-            backend:
-              service:
-                name: {{ include "dataverse.fullname" . }}-curation
-                port:
-                  number: 8080
           {{- end }}
           {{- if not $basePath }}
           # Everything else: the web viewer.
@@ -86,24 +73,24 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: {{ include "dataverse.rerunName" . }}-web
+                name: {{ include "dataverse-rerun.rerunName" . }}-web
                 port:
                   number: 80
           {{- end }}
 ---
 # The catalog's gRPC entry point, on the same host. A gRPC method path carries the fully qualified
 # service name as its prefix (/rerun.cloud.v1alpha1.RerunCloudService/…), so it cannot collide with
-# the viewer or the console. It stays at the origin root even with web.basePath set: rerun's
+# the viewer. It stays at the origin root even with web.basePath set: rerun's
 # catalog clients (SDK and viewer) address a server by origin only, `rerun+https://<domain>:443`,
 # with no room for a path prefix.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ include "dataverse.fullname" . }}-catalog-grpc
+  name: {{ include "dataverse-rerun.fullname" . }}-catalog-grpc
   labels:
-    {{- include "dataverse.labels" . | nindent 4 }}
+    {{- include "dataverse-rerun.labels" . | nindent 4 }}
   annotations:
-    {{- with (include "dataverse.apig.annotations" . | trim) }}
+    {{- with (include "dataverse-rerun.apig.annotations" . | trim) }}
     {{- . | nindent 4 }}
     {{- end }}
     # Make the gateway forward to the upstream as gRPC (HTTP/2). APIG decides the protocol mainly
@@ -117,16 +104,16 @@ metadata:
     nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
 spec:
-  ingressClassName: {{ include "dataverse.apig.ingressClassName" . }}
+  ingressClassName: {{ include "dataverse-rerun.apig.ingressClassName" . }}
   rules:
-    - host: {{ include "dataverse.apig.host" . | quote }}
+    - host: {{ include "dataverse-rerun.apig.host" . | quote }}
       http:
         paths:
           - path: /rerun.cloud.v1alpha1.RerunCloudService
             pathType: Prefix
             backend:
               service:
-                name: {{ include "dataverse.rerunName" . }}-headless
+                name: {{ include "dataverse-rerun.rerunName" . }}-headless
                 # Reference by NUMBER, not name: the APIG controller's CreateUpstream API requires a
                 # numeric K8SService.Port (a named port fails with
                 # MissingParameter.UpstreamSpec.K8SService.Port). 51235 is the `grpc` Service port

@@ -1,6 +1,6 @@
 {{/*
 A native viewer session: one pod, one ClusterIP Service, and an optional Ingress on the gateway
-dataverse already provides. Nothing here is shared with other sessions, which is what lets a session
+dataverse-rerun already provides. Nothing here is shared with other sessions, which is what lets a session
 be opened and thrown away with `helm install` / `helm uninstall`.
 
 How many sessions can run at once is decided by the namespace's resource quota — nothing in the
@@ -70,13 +70,13 @@ spec:
         - name: dshm
           mountPath: /dev/shm
   volumes:
-    # dataverse's credentials plus this session's password, projected into the one /run/secrets
+    # dataverse-rerun's credentials plus this session's password, projected into the one /run/secrets
     # directory the entrypoint reads. Nothing sensitive reaches the environment.
     - name: tos-secrets
       projected:
         sources:
           - secret:
-              name: {{ required "secrets.existingSecret is required: the name of dataverse's application-credentials Secret in this namespace." .Values.secrets.existingSecret }}
+              name: {{ required "secrets.existingSecret is required: the name of dataverse-rerun's application-credentials Secret in this namespace." .Values.secrets.existingSecret }}
           - secret:
               name: {{ .Values.existingPasswordSecret }}
               items:
@@ -106,7 +106,7 @@ spec:
       targetPort: 8080
 {{- if .Values.ingress.enabled }}
 ---
-# This session's public entry point, on the gateway dataverse provides: its own host, so the
+# This session's public entry point, on the gateway dataverse-rerun provides: its own host, so the
 # platform assigns it a *.volceapi.com domain of its own. noVNC's WebSocket runs over HTTP/1.1,
 # which the gateway forwards without any extra annotation.
 apiVersion: networking.k8s.io/v1
@@ -120,7 +120,7 @@ metadata:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  ingressClassName: {{ required "ingress.className is required: the ingress class dataverse's APIG gateway declares. Set ingress.enabled=false to keep the session off the public internet." .Values.ingress.className }}
+  ingressClassName: {{ required "ingress.className is required: the ingress class dataverse-rerun's APIG gateway declares. Set ingress.enabled=false to keep the session off the public internet." .Values.ingress.className }}
   rules:
     - host: {{ include "rerun-native-session.host" . | quote }}
       http:

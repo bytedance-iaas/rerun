@@ -1,9 +1,9 @@
 {{/*
 Resource-name prefix. The release name as-is when it already contains the chart name (a release
-simply called `dataverse`), otherwise <release>-dataverse — so two installs in one namespace never
-collide.
+simply called `dataverse-rerun`), otherwise <release>-dataverse-rerun — so two installs in one
+namespace never collide.
 */}}
-{{- define "dataverse.fullname" -}}
+{{- define "dataverse-rerun.fullname" -}}
 {{- if contains .Chart.Name .Release.Name -}}
 {{- .Release.Name | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
@@ -12,12 +12,12 @@ collide.
 {{- end -}}
 
 {{/*
-ReRun component resource name. The bundle (chart/release, the shared gateway and Secrets) is
-`dataverse`, but the web-viewer + catalog workload keeps its own identity `rerun-cloud` — so its
-StatefulSet, pod (`rerun-cloud-0`), Services and PVC (`server-data-rerun-cloud-0`) all carry this
-name, while the curation console and the gateway stay `dataverse-*`.
+ReRun workload resource name. Fixed, not derived from the release: the web-viewer + catalog
+StatefulSet, its pod (`rerun-cloud-0`), Services and PVC (`server-data-rerun-cloud-0`) all carry
+this name — which is what lets a reinstall under another release name pick the same data disk up
+again — while the gateway objects are named after the release.
 */}}
-{{- define "dataverse.rerunName" -}}
+{{- define "dataverse-rerun.rerunName" -}}
 rerun-cloud
 {{- end -}}
 
@@ -26,9 +26,9 @@ Pod annotations that move a workload onto VCI, or nothing at all when vci.enable
 
 Two annotations, and both are required. `burst-to-vci` is what the platform's admission webhook
 looks for — note it is an ANNOTATION: written as a label it is accepted, ignored, and the pod
-quietly lands on an ordinary node. `preferred-instance-family` has no default for the shapes this
-chart asks for: the platform's own default family, vci.u1, has no large size and the pod stays
-Pending with InvalidParameter.InstanceTypeMismatch.
+quietly lands on an ordinary node. `preferred-instance-family` is set explicitly: a
+family without a size matching the pod's limits leaves it Pending with
+InvalidParameter.InstanceTypeMismatch.
 
 No nodeSelector or toleration here on purpose. The webhook adds both, and adding our own
 nodeSelector would override the one it injects — which then also means supplying the virtual
@@ -36,7 +36,7 @@ nodes' taint toleration by hand. Leaving scheduling to the webhook is also what 
 existing EBS volume pick its own availability zone: the virtual nodes carry topology labels, so the
 scheduler matches the volume to the virtual node in its zone without being told.
 */}}
-{{- define "dataverse.vciAnnotations" -}}
+{{- define "dataverse-rerun.vciAnnotations" -}}
 {{- if .Values.vci.enabled -}}
 vke.volcengine.com/burst-to-vci: enforce
 vci.vke.volcengine.com/preferred-instance-family: {{ required "vci.instanceFamily is required when vci.enabled — see values.yaml" .Values.vci.instanceFamily | quote }}
@@ -44,7 +44,7 @@ vci.vke.volcengine.com/preferred-instance-family: {{ required "vci.instanceFamil
 {{- end -}}
 
 {{/* Labels shared by every object */}}
-{{- define "dataverse.labels" -}}
+{{- define "dataverse-rerun.labels" -}}
 app.kubernetes.io/name: {{ .Chart.Name }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
@@ -53,10 +53,9 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 
 {{/*
 Selector labels. A StatefulSet's selector is IMMUTABLE, so this set can never change once it ships
-— keep it minimal and free of the version. The caller passes the component name
-("rerun" / "curation" / "vllm").
+— keep it minimal and free of the version. The caller passes the component name ("rerun").
 */}}
-{{- define "dataverse.selectorLabels" -}}
+{{- define "dataverse-rerun.selectorLabels" -}}
 app.kubernetes.io/name: {{ .root.Chart.Name }}
 app.kubernetes.io/instance: {{ .root.Release.Name }}
 app.kubernetes.io/component: {{ .component }}
@@ -69,7 +68,7 @@ The ReRun image reference, as one full string. The chart ships no default, and t
 carry an explicit tag (or digest) — an untagged one silently means `latest`, which no build ever
 pushes, and would surface much later as a confusing ImagePullBackOff.
 */}}
-{{- define "dataverse.image" -}}
+{{- define "dataverse-rerun.image" -}}
 {{- if not .Values.image.rerun }}
 {{- fail "image.rerun is required: the full rerun image reference, e.g. <registry>/rerun:<tag>. The chart does not track the image version." }}
 {{- end }}
@@ -79,27 +78,6 @@ pushes, and would surface much later as a confusing ImagePullBackOff.
 {{- .Values.image.rerun }}
 {{- end -}}
 
-{{/*
-The curation console image, same rules. A separate project on its own release cadence, so its tag
-never follows the rerun one.
-*/}}
-{{- define "dataverse.curator.image" -}}
-{{- if not .Values.image.curator }}
-{{- fail "image.curator is required when curator.enabled=true: the full robot_curator image reference, e.g. <registry>/robot_curator:<tag>. Set curator.enabled=false to deploy without the curation console." }}
-{{- end }}
-{{- if not (splitList "/" .Values.image.curator | last | contains ":") }}
-{{- fail (printf "image.curator must include an explicit tag (got %q): an untagged reference means `latest`, which is never published." .Values.image.curator) }}
-{{- end }}
-{{- .Values.image.curator }}
-{{- end -}}
-
-{{- define "dataverse.vllm.image" -}}
-{{- if not .Values.vllm.image.repository }}
-{{- fail "vllm.image.repository is required when vllm.enabled=true." }}
-{{- end }}
-{{- printf "%s:%s" .Values.vllm.image.repository (.Values.vllm.image.tag | default "latest") }}
-{{- end -}}
-
 {{/* ── TOS endpoints ───────────────────────────────────────────────────────────────────────── */}}
 
 {{/*
@@ -107,23 +85,23 @@ Volcengine names its TOS endpoints after the region, so one region is enough to 
 explicit value in tos.* always wins, for the cases the pattern does not cover (an S3-compatible
 endpoint, or a cluster with no internal route to TOS).
 */}}
-{{- define "dataverse.tos.endpointPublic" -}}
+{{- define "dataverse-rerun.tos.endpointPublic" -}}
 {{- if .Values.tos.endpointPublic }}
 {{- .Values.tos.endpointPublic }}
 {{- else }}
-{{- printf "https://tos-s3-%s.volces.com" (include "dataverse.tos.region" .) }}
+{{- printf "https://tos-s3-%s.volces.com" (include "dataverse-rerun.tos.region" .) }}
 {{- end }}
 {{- end -}}
 
-{{- define "dataverse.tos.endpointInternal" -}}
+{{- define "dataverse-rerun.tos.endpointInternal" -}}
 {{- if .Values.tos.endpointInternal }}
 {{- .Values.tos.endpointInternal }}
 {{- else }}
-{{- printf "https://tos-s3-%s.ivolces.com" (include "dataverse.tos.region" .) }}
+{{- printf "https://tos-s3-%s.ivolces.com" (include "dataverse-rerun.tos.region" .) }}
 {{- end }}
 {{- end -}}
 
-{{- define "dataverse.tos.region" -}}
+{{- define "dataverse-rerun.tos.region" -}}
 {{- if not .Values.tos.region }}
 {{- fail "tos.region is required: the TOS endpoints are derived from it (https://tos-s3-<region>.volces.com and its internal .ivolces.com counterpart). Override tos.endpointPublic / tos.endpointInternal only when that pattern does not fit." }}
 {{- end }}
@@ -134,11 +112,11 @@ endpoint, or a cluster with no internal route to TOS).
 The endpoint presigned URLs are signed for. `public` and `internal` pick one of the two endpoints
 above — the signature covers the host, so a URL signed for one network does not work on the other.
 */}}
-{{- define "dataverse.presignEndpoint" -}}
+{{- define "dataverse-rerun.presignEndpoint" -}}
 {{- if eq .Values.catalog.presignNetwork "public" }}
-{{- include "dataverse.tos.endpointPublic" . }}
+{{- include "dataverse-rerun.tos.endpointPublic" . }}
 {{- else if eq .Values.catalog.presignNetwork "internal" }}
-{{- include "dataverse.tos.endpointInternal" . }}
+{{- include "dataverse-rerun.tos.endpointInternal" . }}
 {{- else }}
 {{- fail (printf "catalog.presignNetwork must be \"public\" or \"internal\", got %q." .Values.catalog.presignNetwork) }}
 {{- end }}
@@ -151,25 +129,12 @@ web.basePath normalized: no trailing slash, empty = the origin root (`/` alone m
 Checked with the same rule as the container's own renderer (deploy/render-nginx-conf.sh) — plain
 path segments only — so a bad value fails here instead of crash-looping the web container.
 */}}
-{{- define "dataverse.web.basePath" -}}
+{{- define "dataverse-rerun.web.basePath" -}}
 {{- $path := regexReplaceAll "/+$" (trim (.Values.web.basePath | default "")) "" -}}
 {{- if and $path (or (not (regexMatch "^(/[A-Za-z0-9._~-]+)+$" $path)) (regexMatch "(^|/)\\.\\.?(/|$)" $path)) -}}
 {{- fail (printf "web.basePath must be empty or a plain URL path such as /rerun (segments of letters, digits and ._~- only), got %q." .Values.web.basePath) -}}
 {{- end -}}
 {{- $path -}}
-{{- end -}}
-
-{{/*
-The web container's DAFT_URL (the viewer's curation-console address): web.daftUrl when set. Else
-empty — the viewer derives it from its own mount — except for the bundled console (curator.enabled)
-behind a basePath: that console is at /curation, while the derived default would be the root.
-*/}}
-{{- define "dataverse.web.daftUrl" -}}
-{{- if .Values.web.daftUrl -}}
-{{- .Values.web.daftUrl -}}
-{{- else if and .Values.curator.enabled (include "dataverse.web.basePath" .) -}}
-/curation
-{{- end -}}
 {{- end -}}
 
 {{/* ── Secrets ─────────────────────────────────────────────────────────────────────────────── */}}
@@ -179,9 +144,9 @@ The application-credentials Secret. Always one you created beforehand — the ch
 of its own, because Helm keeps values verbatim in the release history where `helm get values` can
 read them back.
 */}}
-{{- define "dataverse.viewerSecretName" -}}
+{{- define "dataverse-rerun.viewerSecretName" -}}
 {{- if not .Values.secrets.existingSecret }}
-{{- fail "secrets.existingSecret is required: the name of a Secret in this namespace carrying the deployment credentials — tos_access_key/tos_secret_key (optional: without them the viewer prompts each user per session), server_token_secret (when catalog.tokenAuth.enabled) and web_htpasswd (when web.basicAuth.enabled).\n  kubectl -n <namespace> create secret generic dataverse-secrets --from-literal=server_token_secret=\"$(openssl rand -base64 32)\" --from-literal=web_htpasswd='<user>:<hash>'   (add --from-literal=tos_access_key/tos_secret_key only for deployment-wide default credentials)\nThe chart deliberately cannot build it from values: Helm stores values verbatim in the release history, where anyone who can run `helm get values` could read the credentials back." }}
+{{- fail "secrets.existingSecret is required: the name of a Secret in this namespace carrying the deployment credentials — tos_access_key/tos_secret_key (optional: without them the viewer prompts each user per session), server_token_secret (when catalog.tokenAuth.enabled) and web_htpasswd (when web.basicAuth.enabled).\n  kubectl -n <namespace> create secret generic dataverse-rerun-secrets --from-literal=server_token_secret=\"$(openssl rand -base64 32)\" --from-literal=web_htpasswd='<user>:<hash>'   (add --from-literal=tos_access_key/tos_secret_key only for deployment-wide default credentials)\nThe chart deliberately cannot build it from values: Helm stores values verbatim in the release history, where anyone who can run `helm get values` could read the credentials back." }}
 {{- end }}
 {{- .Values.secrets.existingSecret -}}
 {{- end -}}
@@ -193,7 +158,7 @@ The adopted gateway's instance id: apig.existingId when set, else discovered fro
 when exactly one APIGInstance exists, that one is the gateway (the common case: a cluster has one
 gateway). Ambiguity and offline renders fail with the way out, never guess.
 */}}
-{{- define "dataverse.apig.resolvedId" -}}
+{{- define "dataverse-rerun.apig.resolvedId" -}}
 {{- if .Values.apig.existingId }}
 {{- .Values.apig.existingId }}
 {{- else }}
@@ -220,11 +185,11 @@ Name of the APIGInstance object the Ingresses bind to.
   create=false -> the CR the platform already made for the adopted gateway, which it names
                   <instance-id>-apig-instance
 */}}
-{{- define "dataverse.apig.instanceObjectName" -}}
+{{- define "dataverse-rerun.apig.instanceObjectName" -}}
 {{- if .Values.apig.create }}
-{{- printf "%s-apig" (include "dataverse.fullname" .) }}
+{{- printf "%s-apig" (include "dataverse-rerun.fullname" .) }}
 {{- else }}
-{{- printf "%s-apig-instance" (include "dataverse.apig.resolvedId" .) }}
+{{- printf "%s-apig-instance" (include "dataverse-rerun.apig.resolvedId" .) }}
 {{- end }}
 {{- end -}}
 
@@ -235,13 +200,13 @@ classes in spec.ingress.ingressClasses. lookup is live during install/upgrade (a
 --dry-run=server), and returns nothing when rendering offline — hence the explicit-value escape
 hatch and the hard error, rather than a default that would leave the Ingress silently unclaimed.
 */}}
-{{- define "dataverse.apig.ingressClassName" -}}
+{{- define "dataverse-rerun.apig.ingressClassName" -}}
 {{- if .Values.apig.ingressClassName }}
 {{- .Values.apig.ingressClassName }}
 {{- else if .Values.apig.create }}
-{{- printf "%s-apig" (include "dataverse.fullname" .) }}
+{{- printf "%s-apig" (include "dataverse-rerun.fullname" .) }}
 {{- else }}
-{{- $resolvedId := include "dataverse.apig.resolvedId" . }}
+{{- $resolvedId := include "dataverse-rerun.apig.resolvedId" . }}
 {{- $found := "" }}
 {{- range (lookup "loadbalancer.vke.volcengine.com/v1beta1" "APIGInstance" "" "").items }}
 {{- if or (eq (dig "status" "id" "" .) $resolvedId) (eq (dig "spec" "id" "" .) $resolvedId) }}
@@ -257,24 +222,24 @@ hatch and the hard error, rather than a default that would leave the Ingress sil
 {{- end -}}
 
 {{/*
-The one host every route in this chart shares — which is what puts the viewer, the console and the
-catalog on a single public domain.
+The one host every route in this chart shares — which is what puts the viewer and the catalog on a
+single public domain.
 */}}
-{{- define "dataverse.apig.host" -}}
-{{- default (printf "%s-web.apig.internal" (include "dataverse.fullname" .)) .Values.apig.host }}
+{{- define "dataverse-rerun.apig.host" -}}
+{{- default (printf "%s-web.apig.internal" (include "dataverse-rerun.fullname" .)) .Values.apig.host }}
 {{- end -}}
 
 {{/*
 Binding annotations, derived from existingId. Empty until the gateway has an id — which for
 create=true is only true after the gateway finishes provisioning.
 */}}
-{{- define "dataverse.apig.annotations" -}}
+{{- define "dataverse-rerun.apig.annotations" -}}
 {{- with .Values.apig.annotations }}
 {{- toYaml . }}
 {{- end }}
 {{- if not .Values.apig.create }}
-ingress.vke.volcengine.com/apig-instance-name: {{ include "dataverse.apig.instanceObjectName" . | quote }}
-ingress.vke.volcengine.com/loadbalancer-id: {{ include "dataverse.apig.resolvedId" . | quote }}
+ingress.vke.volcengine.com/apig-instance-name: {{ include "dataverse-rerun.apig.instanceObjectName" . | quote }}
+ingress.vke.volcengine.com/loadbalancer-id: {{ include "dataverse-rerun.apig.resolvedId" . | quote }}
 {{- end }}
 {{- end -}}
 
@@ -282,7 +247,7 @@ ingress.vke.volcengine.com/loadbalancer-id: {{ include "dataverse.apig.resolvedI
 Fail fast on the combinations that cannot work, so the error names the missing value instead of
 surfacing later as an Ingress that never gets an address.
 */}}
-{{- define "dataverse.apig.validate" -}}
+{{- define "dataverse-rerun.apig.validate" -}}
 {{- if .Values.apig.enabled }}
 {{- if not .Values.web.basicAuth.enabled }}
 {{- fail "web.basicAuth.enabled=true is required when publishing the viewer through APIG: the gateway does not authenticate (a gateway-level JWT would make the pages unopenable in a browser), so turning it off would put an open viewer on the public internet. Set apig.enabled=false for a private-network deployment." }}

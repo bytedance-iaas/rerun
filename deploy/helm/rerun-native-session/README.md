@@ -8,9 +8,9 @@ The native viewer runs on a virtual display inside the pod and reaches the brows
 it for the recordings the web viewer struggles with: multi-gigabyte files, where the data never has
 to leave the cloud.
 
-Prerequisite: the [`dataverse`](../dataverse/) chart is deployed **in the same namespace**. This
-chart creates no Secret and no gateway — it reuses dataverse's credentials Secret and hangs its
-Ingress off dataverse's APIG gateway.
+Prerequisite: the [`dataverse-rerun`](../dataverse-rerun/) chart is deployed **in the same namespace**. This
+chart creates no Secret and no gateway — it reuses dataverse-rerun's credentials Secret and hangs its
+Ingress off dataverse-rerun's APIG gateway.
 
 ## Install
 
@@ -19,7 +19,7 @@ Ingress off dataverse's APIG gateway.
 # The session password comes from a Secret, so create that first:
 kubectl -n rerun create secret generic qian-vnc --from-literal=session_password=<password>
 
-# The values layout is a subset of the dataverse chart's, so pointing -f at the same values file
+# The values layout is a subset of the dataverse-rerun chart's, so pointing -f at the same values file
 # carries over the image, the region and the credentials Secret name:
 helm install qian deploy/helm/rerun-native-session -n rerun \
     -f deploy/secrets/values-prod.yaml \
@@ -36,19 +36,18 @@ no password would be an open remote desktop, and `ingress.enabled` defaults to t
 To stay off the public internet entirely, `--set ingress.enabled=false` and use the port-forward
 command the NOTES print after installing.
 
-## What carries over from dataverse
+## What carries over from dataverse-rerun
 
-| Value | Comes from | If dataverse's release is not named `dataverse` |
+| Value | Comes from | If dataverse-rerun's release is not named `dataverse-rerun` |
 |---|---|---|
-| `image.rerun` | the same field in dataverse's values | — |
+| `image.rerun` | the same field in dataverse-rerun's values | — |
 | `tos.region`, `tos.rrdArtifactsUrl`, `catalog.hfEndpoint` | the same fields | — |
-| `secrets.existingSecret` | dataverse's credentials Secret | set it to the actual Secret name |
-| `ingress.className` | the class dataverse's gateway declares | dataverse's install notes print it (`class …`); with `apig.create=true` it is `<release>-apig` |
+| `secrets.existingSecret` | dataverse-rerun's credentials Secret | set it to the actual Secret name |
+| `ingress.className` | the class dataverse-rerun's gateway declares | dataverse-rerun's install notes print it (`class …`); with `apig.create=true` it is `<release>-apig` |
 
-Fields dataverse has and this chart does not use (`curator.*`, `apig.*`, `vllm.*`, `catalog.storage`
-and the rest) are simply ignored, which is what makes sharing one values file work.
+Fields dataverse-rerun has and this chart does not use (`apig.*`, `catalog.storage` and the rest) are simply ignored, which is what makes sharing one values file work.
 
-Like dataverse, the TOS endpoint is derived from `tos.region`
+Like dataverse-rerun, the TOS endpoint is derived from `tos.region`
 (`https://tos-s3-<region>.ivolces.com`, the internal one — the session runs inside the cloud).
 `tos.endpointInternal` overrides it for a cluster with no internal route to TOS.
 

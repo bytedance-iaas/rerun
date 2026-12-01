@@ -3,12 +3,11 @@
 #
 #   bash deploy/publish_charts.sh                    # package, log in, push both charts
 #   DRY_RUN=1 bash deploy/publish_charts.sh          # package + lint only, no login, no push
-#   CHARTS="dataverse" bash deploy/publish_charts.sh # restrict to one chart
+#   CHARTS="dataverse-rerun" bash deploy/publish_charts.sh # restrict to one chart
 #
 # The repo ships two charts, both under deploy/helm:
-#   dataverse             the always-on cloud deployment: ReRun (web viewer +
-#                         catalog server) and the curation console bundled in one
-#                         chart, plus the APIG gateway they share
+#   dataverse-rerun       the always-on cloud deployment: ReRun (web viewer +
+#                         catalog server) plus its APIG gateway
 #   rerun-native-session   the on-demand native-viewer session (one release per user)
 #
 # Everything deployment-specific comes from the environment, so this file holds no
@@ -60,9 +59,8 @@ fi
 # from the deploy-time values file, never from here.
 lint_args_for() {
   case "$1" in
-    dataverse)
+    dataverse-rerun)
       echo "--set image.rerun=ci-lint/rerun:ci-lint" \
-           "--set image.curator=ci-lint/robot_curator:ci-lint" \
            "--set apig.existingId=ci-lint --set apig.ingressClassName=ci-lint" \
            "--set secrets.existingSecret=ci-lint"
       ;;
@@ -136,7 +134,7 @@ for chart in "${charts[@]}"; do
   helm package "${chart_dir}" --destination "${work}/pkg/${chart}"
   # Name and version are read from Chart.yaml rather than split out of the filename:
   # `<name>-<version>.tgz` is ambiguous once a version carries a prerelease tag, and
-  # dataverse-0.5.0-rc.1.tgz would split as name=dataverse-0.5.0 version=rc.1 —
+  # dataverse-rerun-0.5.0-rc.1.tgz would split as name=dataverse-rerun-0.5.0 version=rc.1 —
   # coordinates that exist nowhere, so the already-published check below would probe
   # a miss and pass.
   cname="$(grep -E '^name:' "${chart_dir}/Chart.yaml" | head -1 | awk '{print $2}')"

@@ -12,21 +12,21 @@ bring up a second pod fighting for the same disk.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: {{ include "dataverse.rerunName" . }}
+  name: {{ include "dataverse-rerun.rerunName" . }}
   labels:
-    {{- include "dataverse.labels" . | nindent 4 }}
+    {{- include "dataverse-rerun.labels" . | nindent 4 }}
     app.kubernetes.io/component: rerun
 spec:
-  serviceName: {{ include "dataverse.rerunName" . }}-headless
+  serviceName: {{ include "dataverse-rerun.rerunName" . }}-headless
   replicas: 1
   selector:
     matchLabels:
-      {{- include "dataverse.selectorLabels" (dict "root" . "component" "rerun") | nindent 6 }}
+      {{- include "dataverse-rerun.selectorLabels" (dict "root" . "component" "rerun") | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "dataverse.selectorLabels" (dict "root" . "component" "rerun") | nindent 8 }}
-      {{- with (include "dataverse.vciAnnotations" .) }}
+        {{- include "dataverse-rerun.selectorLabels" (dict "root" . "component" "rerun") | nindent 8 }}
+      {{- with (include "dataverse-rerun.vciAnnotations" .) }}
       annotations:
         {{- . | nindent 8 }}
       {{- end }}
@@ -39,7 +39,7 @@ spec:
       containers:
         # ---- Container 1: the web viewer (nginx + wasm + /config.json) ----
         - name: web
-          image: {{ include "dataverse.image" . | quote }}
+          image: {{ include "dataverse-rerun.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
             - name: MODE
@@ -48,7 +48,7 @@ spec:
             # has to be the public one. (No TOS_REGION: the viewer derives the region from the
             # endpoint hostname.)
             - name: TOS_ENDPOINT
-              value: {{ include "dataverse.tos.endpointPublic" . | quote }}
+              value: {{ include "dataverse-rerun.tos.endpointPublic" . | quote }}
             {{- with .Values.catalog.hfEndpoint }}
             # Handed to the browser via /config.json, so browser-side Hugging Face reads use the
             # same mirror as the in-cloud components. Empty = the official huggingface.co.
@@ -63,16 +63,10 @@ spec:
             {{- end }}
             - name: RRD_ARTIFACTS_PREFETCH
               value: {{ .Values.web.rrdArtifactsPrefetch | quote }}
-            {{- with (include "dataverse.web.basePath" .) }}
+            {{- with (include "dataverse-rerun.web.basePath" .) }}
             # The URL base path nginx serves the whole site under (web.basePath). The gateway
             # forwards exactly this prefix here, unchanged.
             - name: BASE_PATH
-              value: {{ . | quote }}
-            {{- end }}
-            {{- with (include "dataverse.web.daftUrl" .) }}
-            # The curation console the viewer links to and asks for signed reads (config.json's
-            # daft_url). Unset = derived by the viewer from its own mount.
-            - name: DAFT_URL
               value: {{ . | quote }}
             {{- end }}
           ports:
@@ -94,7 +88,7 @@ spec:
 
         # ---- Container 2: the catalog server ----
         - name: catalog
-          image: {{ include "dataverse.image" . | quote }}
+          image: {{ include "dataverse-rerun.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
             - name: MODE
@@ -102,9 +96,9 @@ spec:
             # The server runs inside the cloud, so reaching TOS over the internal endpoint is faster
             # and bills no public traffic.
             - name: TOS_ENDPOINT
-              value: {{ include "dataverse.tos.endpointInternal" . | quote }}
+              value: {{ include "dataverse-rerun.tos.endpointInternal" . | quote }}
             - name: TOS_REGION
-              value: {{ include "dataverse.tos.region" . | quote }}
+              value: {{ include "dataverse-rerun.tos.region" . | quote }}
             # Which network the presigned URLs are signed for (catalog.presignNetwork). This affects
             # only the URLs handed to clients, not how the server itself reaches TOS.
             # The Lance dataset-index self-service (/api/ensure-manifest) publishes into the
@@ -116,7 +110,7 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             - name: RERUN_PRESIGN_ENDPOINT
-              value: {{ include "dataverse.presignEndpoint" . | quote }}
+              value: {{ include "dataverse-rerun.presignEndpoint" . | quote }}
             {{- with .Values.catalog.hfEndpoint }}
             - name: HF_ENDPOINT
               value: {{ . | quote }}
@@ -161,10 +155,10 @@ spec:
         # holds. Keys a mode does not read are simply never opened by its entrypoint.
         - name: tos-secrets
           secret:
-            secretName: {{ include "dataverse.viewerSecretName" . }}
+            secretName: {{ include "dataverse-rerun.viewerSecretName" . }}
         - name: catalog-secrets
           secret:
-            secretName: {{ include "dataverse.viewerSecretName" . }}
+            secretName: {{ include "dataverse-rerun.viewerSecretName" . }}
             defaultMode: 256 # 0400, owner-readable only — this mount includes server_token_secret
         - name: rrd-cache
           emptyDir: {} # nginx's WebDAV write-back directory (a fallback path); losing it costs nothing
