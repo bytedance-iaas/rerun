@@ -74,13 +74,12 @@ pub fn source(
     TosDatasetSource {
         location,
         // Empty keys = anonymous: the bucket is public-read, nothing to sign with.
-        access: TosCredentials {
+        credentials: TosCredentials {
             endpoint,
             access_key: String::new(),
             secret_key: String::new(),
             session_token: String::new(),
-        }
-        .into(),
+        },
         rrd_artifacts,
     }
 }

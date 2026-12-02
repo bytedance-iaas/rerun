@@ -1,8 +1,8 @@
 use eframe::epaint::Margin;
-use egui::{Button, Frame, RichText, TextStyle, Theme, Ui};
+use egui::{Button, Frame, RichText, TextStyle, Ui};
 use re_i18n::{tr, trf};
 use re_ui::egui_ext::card_layout::{CardLayout, CardLayoutItem};
-use re_ui::{ReButtonExt as _, UICommand, UICommandSender as _, UiExt as _, design_tokens_of};
+use re_ui::{ReButtonExt as _, UICommand, UICommandSender as _, UiExt as _};
 use re_uri::Origin;
 use re_viewer_context::{
     AppContext, EditRedapServerModalCommand, Item, SystemCommand, SystemCommandSender as _,
@@ -36,8 +36,8 @@ pub enum IntroItem {
         body: &'static str,
     },
 
-    /// A link into this deployment (curation console, SDK downloads) — same-domain
-    /// paths, so web only: `daft_link` returns `None` natively and the card is not built.
+    /// A link into this deployment (SDK downloads) — same-domain paths, so web only:
+    /// `deployment::downloads_url` returns `None` natively and the card is not built.
     DeploymentItem {
         title: &'static str,
         link_label: &'static str,
@@ -76,18 +76,7 @@ fn guide_pages() -> [(&'static str, usize); 2] {
 impl IntroItem {
     fn items(login_enabled: bool) -> Vec<Self> {
         let mut items = Vec::new();
-        if let Some(url) = re_viewer_context::daft_link::base_url() {
-            items.push(Self::DeploymentItem {
-                title: tr("Curate data", "数据质检"),
-                link_label: tr("Open", "打开"),
-                url,
-                body: tr(
-                    "Run quality checks on your Volcengine TOS datasets in the curation console.",
-                    "在质检台里对火山引擎 TOS 数据集做质量检查。",
-                ),
-            });
-        }
-        if let Some(url) = re_viewer_context::daft_link::downloads_url() {
+        if let Some(url) = re_data_source::deployment::downloads_url() {
             items.push(Self::DeploymentItem {
                 title: tr("Get the SDK", "下载 SDK"),
                 link_label: tr("Download", "下载"),
@@ -121,31 +110,17 @@ impl IntroItem {
         items
     }
 
-    fn frame(&self, ui: &Ui) -> Frame {
-        let opposite_theme = match ui.theme() {
-            Theme::Dark => Theme::Light,
-            Theme::Light => Theme::Dark,
-        };
-        let opposite_tokens = design_tokens_of(opposite_theme);
-        let tokens = ui.tokens();
-        let frame = Frame::new()
+    fn frame(ui: &Ui) -> Frame {
+        Frame::new()
             .inner_margin(Margin::same(16))
             .corner_radius(8)
-            .stroke(tokens.native_frame_stroke);
-        match self {
-            Self::DocItem { .. } | Self::DeploymentItem { .. } | Self::GuideItem { .. } => frame,
-            Self::CloudLoginItem => frame.fill(opposite_tokens.panel_bg_color),
-        }
+            .stroke(ui.tokens().native_frame_stroke)
     }
 
-    fn card_item(&self, ui: &Ui) -> CardLayoutItem {
-        let min_width = match &self {
-            Self::DocItem { .. } | Self::DeploymentItem { .. } | Self::GuideItem { .. } => 200.0,
-            Self::CloudLoginItem => 400.0,
-        };
+    fn card_item(ui: &Ui) -> CardLayoutItem {
         CardLayoutItem {
-            frame: Some(self.frame(ui)),
-            min_width,
+            frame: Some(Self::frame(ui)),
+            min_width: 200.0,
         }
     }
 
@@ -225,40 +200,14 @@ impl IntroItem {
                 }
             }
             Self::CloudLoginItem => {
-                let opposite_theme = match ui.theme() {
-                    Theme::Dark => Theme::Light,
-                    Theme::Light => Theme::Dark,
-                };
-                ui.set_style(ui.style_of(opposite_theme));
-
                 ui.heading(RichText::new("Rerun Hub").strong());
-
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-
-                    let link = |ui: &mut Ui, label: &str, url: &str| {
-                        let _response = ui.hyperlink_to(label, url);
-                        #[cfg(feature = "analytics")]
-                        if _response.clicked() || _response.clicked_with_open_in_background() {
-                            re_analytics::record(|| re_analytics::event::WelcomeScreenNavigation {
-                                card_type: "redap".to_owned(),
-                                destination: url.to_owned(),
-                                cta_cloud: false,
-                                is_logged_in: cloud_state.is_logged_in(),
-                                has_server: cloud_state.has_server(),
-                            });
-                        }
-                    };
-
-                    ui.style_mut().text_styles.get_mut(&TextStyle::Body).expect("Should always have body text style").size = label_size;
-                    ui.label(
-                        tr("The production backend for the Rerun data layer — turn your object stores into a queryable, streamable foundation. ", "Rerun 数据层的生产级后端 — 把你的对象存储变成可查询、可流式读取的数据底座。")
-                    );
-                    link(ui, tr("Learn more", "了解更多"), "https://rerun.io/#rerun-data-platform");
-                    ui.label(tr(" or ", " 或 "));
-                    link(ui, tr("book a demo", "预约演示"), "https://calendly.com/d/ctht-4kp-qnt/rerun-demo-meeting");
-                    ui.label("。");
-                });
+                ui.label(
+                    RichText::new(tr(
+                        "The production backend for the Rerun data layer, for anyone shipping physical AI at scale.",
+                        "Rerun 数据层的生产级后端，面向大规模落地 physical AI 的团队。",
+                    ))
+                    .size(label_size),
+                );
 
                 let analytics = || {
                     #[cfg(feature = "analytics")]
@@ -332,7 +281,7 @@ pub fn intro_section(ui: &mut egui::Ui, ctx: &AppContext<'_>, cloud_state: &Clou
         ui.add_space(32.0);
     }
 
-    // Two labeled rows: this deployment's own cards (curation, SDK, user guide) first,
+    // Two labeled rows: this deployment's own cards (SDK, user guide) first,
     // the upstream doc cards and the cloud banner below.
     let (ours, upstream): (Vec<_>, Vec<_>) = items.into_iter().partition(|item| {
         matches!(
@@ -351,10 +300,12 @@ pub fn intro_section(ui: &mut egui::Ui, ctx: &AppContext<'_>, cloud_state: &Clou
         // Cards stretch to fill the row, which looks silly when there are only one or
         // two (natively only the User guide card shows) — cap the row width per card.
         let max_row_width = row.len() as f32 * 450.0;
-        ui.scope(|ui| {
+        // Each row needs its own id: `CardLayout` caches row heights under the ui's id,
+        // and with a shared one the two rows would overwrite each other's height.
+        ui.push_id(header, |ui| {
             ui.set_max_width(ui.available_width().min(max_row_width));
             CardLayout::new(
-                row.iter().map(|item| item.card_item(ui)).collect(),
+                row.iter().map(|_| IntroItem::card_item(ui)).collect(),
                 Frame::NONE,
             )
             .show(ui, |ui, index, _card_hovered| {

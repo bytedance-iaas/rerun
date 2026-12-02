@@ -15,7 +15,7 @@ render as "repo:" and surface much later as a confusing ImagePullBackOff.
 */}}
 {{- define "rerun-native-session.image" -}}
 {{- if not .Values.image.rerun }}
-{{- fail "image.rerun is required: the full rerun image reference, e.g. <registry>/rerun:<tag>. Pointing -f at dataverse's values file supplies it." }}
+{{- fail "image.rerun is required: the full rerun image reference, e.g. <registry>/rerun:<tag>. Pointing -f at dataverse-rerun's values file supplies it." }}
 {{- end }}
 {{- if not (splitList "/" .Values.image.rerun | last | contains ":") }}
 {{- fail (printf "image.rerun must include an explicit tag (got %q): an untagged reference means `latest`, which is never published." .Values.image.rerun) }}

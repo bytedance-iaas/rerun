@@ -15,20 +15,20 @@ applied with an upgrade: Helm reads the retention annotation from the manifest s
 release, not from the live object, so annotating the object with kubectl afterwards does not
 save it.
 */}}
-{{- include "dataverse.apig.validate" . -}}
+{{- include "dataverse-rerun.apig.validate" . -}}
 {{- if and .Values.apig.enabled .Values.apig.create }}
 apiVersion: loadbalancer.vke.volcengine.com/v1beta1
 kind: APIGInstance
 metadata:
-  name: {{ printf "%s-apig" (include "dataverse.fullname" .) }}
+  name: {{ printf "%s-apig" (include "dataverse-rerun.fullname" .) }}
   labels:
-    {{- include "dataverse.labels" . | nindent 4 }}
+    {{- include "dataverse-rerun.labels" . | nindent 4 }}
   {{- if .Values.apig.retainOnDelete }}
   annotations:
     helm.sh/resource-policy: keep
   {{- end }}
 spec:
-  name: {{ default (printf "%s-apig" (include "dataverse.fullname" .)) .Values.apig.instanceName }}
+  name: {{ default (printf "%s-apig" (include "dataverse-rerun.fullname" .)) .Values.apig.instanceName }}
   common:
     network:
       subnetIds:
@@ -52,5 +52,5 @@ spec:
     watchNamespaces:
       - {{ .Release.Namespace }}
     ingressClasses:
-      - {{ include "dataverse.apig.ingressClassName" . }}
+      - {{ include "dataverse-rerun.apig.ingressClassName" . }}
 {{- end }}

@@ -8,7 +8,7 @@ One image (`rerun-viewer-unified`) built from this repo, three modes selected by
 
 Both viewers support "Open from Volcengine TOS…" and "Open from Hugging Face…" (streaming LeRobot v2/v3, MCAP/file repos, single files).
 
-The same image builds and runs both **locally** (throttled defaults survive an 8 GB Docker Desktop VM) and in the **cloud / CI** (lift the throttles, point downloads at mirrors — see below). The cloud deployment is the `dataverse` Helm chart, which bundles both components — ReRun (web viewer + catalog server) and the curation console — see [`helm/dataverse/`](helm/dataverse/README.md), plus [`helm/rerun-native-session/`](helm/rerun-native-session/README.md) for on-demand native-viewer sessions.
+The same image builds and runs both **locally** (throttled defaults survive an 8 GB Docker Desktop VM) and in the **cloud / CI** (lift the throttles, point downloads at mirrors — see below). The cloud deployment is the `dataverse-rerun` Helm chart — ReRun (web viewer + catalog server) behind an APIG gateway — see [`helm/dataverse-rerun/`](helm/dataverse-rerun/README.md), plus [`helm/rerun-native-session/`](helm/rerun-native-session/README.md) for on-demand native-viewer sessions.
 
 ## Layout
 
@@ -19,9 +19,9 @@ The same image builds and runs both **locally** (throttled defaults survive an 8
 | `entrypoint.sh` | `MODE` dispatch: web renders `config.json` and the nginx site, then runs nginx; native starts Xvnc + websockify + the viewer; server runs the catalog. |
 | `nginx.conf` | Template of the web site, served under the URL base path `BASE_PATH` (empty = the origin root; see [URL layout](#url-layout-and-base-path)): static viewer + `config.json` + `downloads/` + WebDAV `PUT` on `rrd-cache/` (phase-2 write-back) + the catalog's plain-HTTP endpoints (`api/`, `catalog/`, `version`) proxied to the catalog server. |
 | `render-nginx-conf.sh` | Fills in `nginx.conf` (`BASE_PATH`, `CATALOG_UPSTREAM`) — run by `entrypoint.sh` at start, and usable offline to check a config. |
-| `helm/dataverse/` | The whole cloud stack as one Helm chart bundling two components: **ReRun** (web + catalog StatefulSet with a persistent volume) and the **curation console** (its own StatefulSet, reading and writing TOS through the SDK, served under `/curation`; the viewer's Diagnose buttons deep-link into it, `?dataset=<name>`), plus the APIG gateway they share — path-routed Ingress (`/` = viewer, `/curation` = console; with `web.basePath=/rerun` the whole ReRun site is the one route `/rerun`) and a dedicated gRPC route for the catalog. `helm install dataverse deploy/helm/dataverse -f <your-values>.yaml`. |
+| `helm/dataverse-rerun/` | The cloud deployment as one Helm chart: **ReRun** (web + catalog StatefulSet with a persistent volume) plus its APIG gateway — path-routed Ingress (`/` = viewer; with `web.basePath=/rerun` the whole ReRun site is the one route `/rerun`) and a dedicated gRPC route for the catalog. `helm install dataverse-rerun deploy/helm/dataverse-rerun -f <your-values>.yaml`. |
 | `helm/rerun-native-session/` | On-demand native-viewer session (one pod per user), started/torn down per session. |
-| `publish_charts.sh` | Packages **both** charts (`helm/dataverse/` and `helm/rerun-native-session/`) and pushes them to the Volcengine OCI registry. Registry coordinates and the robot account come from the environment (`HELM_REGISTRY_HOST`, `HELM_REGISTRY_NAMESPACE`, `HELM_REGISTRY_USERNAME`, `HELM_REGISTRY_PASSWORD`); `DRY_RUN=1` packages and lints without logging in, `CHARTS="<name>"` restricts it to one chart. |
+| `publish_charts.sh` | Packages **both** charts (`helm/dataverse-rerun/` and `helm/rerun-native-session/`) and pushes them to the Volcengine OCI registry. Registry coordinates and the robot account come from the environment (`HELM_REGISTRY_HOST`, `HELM_REGISTRY_NAMESPACE`, `HELM_REGISTRY_USERNAME`, `HELM_REGISTRY_PASSWORD`); `DRY_RUN=1` packages and lints without logging in, `CHARTS="<name>"` restricts it to one chart. |
 | `novnc-paste-bridge.js` | Appended into noVNC's `ui.js` at build time so Cmd+V / Ctrl+V pastes into the native session in one step. |
 | `.env.example` | Non-secret settings: endpoint, region. Copy to `.env` (gitignored). |
 | `gen-ca-bundle.sh` | Exports macOS keychain certs so cargo can download deps behind a corporate TLS-intercepting proxy. Optional; skip on Linux / no proxy. |
@@ -166,7 +166,6 @@ Environment of the web container (besides the credentials and TOS settings):
 |---|---|---|
 | `BASE_PATH` | empty | URL base path, e.g. `/rerun` (a trailing slash is dropped; plain path characters only) |
 | `CATALOG_UPSTREAM` | `127.0.0.1` | host of the catalog server (`server` under docker compose) |
-| `DAFT_URL` | empty | the curation console (DataVerse) the Diagnose buttons and console-signed reads go to — `config.json`'s `daft_url`, an origin-relative path or a full URL. Empty = derived from the viewer's own mount: under a base path the console is the parent path (`/rerun/` → `/`: Diagnose opens `/?dataset=…`, reads are signed at `POST /api/v1/datasets/<id>/sign`); at the origin root it is the `/curation` sibling (`/curation/?dataset=…`) |
 | `WEB_VIEWER_URL` | empty | the web viewer's public address for the native viewer's share links — include the base path (`https://<domain>/rerun/`) |
 
 Check a rendered config without deploying, inside the image:
@@ -197,17 +196,9 @@ Check the catalog logs for `auto-CORS` lines to see why the self-service path di
 
 `entrypoint.sh` reads AK/SK/token from docker/k8s secrets (`/run/secrets/*`), falling back to `TOS_ACCESS_KEY` / `TOS_SECRET_KEY` / `HF_TOKEN` env vars. In `web` mode these are baked into `/config.json` for the browser dialogs; in `native` and `server` modes they are exported into the viewer's environment.
 
-Two more optional secrets gate access to the browser-facing modes (see the auth commit / `helm/dataverse/README.md`):
+Two more optional secrets gate access to the browser-facing modes (see the auth commit / `helm/dataverse-rerun/README.md`):
 
 - `web_htpasswd` (htpasswd format) — enables nginx Basic auth for the whole web mode, including `config.json`. Without it the site (and the default credentials) is readable by anyone who can reach it — fine locally, not on a public address. `/healthz` stays open for probes, and so do the catalog endpoints nginx forwards (`api/`, `catalog/`, `version` — the same exposure as when the gateway routed them to the catalog directly: `catalog/` checks its own bearer tokens, `api/` is tokenless by design).
 - `session_password` / `SESSION_PASSWORD` env — enables the VNC password prompt on native sessions.
 
-With Basic auth on, `/config.json` is only readable by authenticated users; the endgame (server-side URL pre-signing, so browsers never hold AK/SK at all) is under way, see below.
-
-Datasets opened from the curation console's "Visualize" link (`tos://bucket/prefix/name/?region=…&curator_dataset=ds-…`) do not use the deployment keys at all.
-Before every object read or listing page, the web viewer asks the console for a short-lived presigned URL (`POST <console>/api/v1/datasets/<id>/sign` — `/api/v1/…` for a viewer at `/rerun/`, `/curation/api/v1/…` for one at the root, see `DAFT_URL` below; same origin, on the browser's Basic-auth login) and fetches that URL from TOS directly.
-The console signs with the access key bound to its dataset registration, only reads, and only under the dataset's prefix, so the browser never holds that AK/SK (Curator design doc 15, decision D55).
-Share links, the welcome screen's recents and session restore keep the `curator_dataset` id, so re-opening asks the console again.
-The native viewer ignores the id and keeps using its own keys.
-`CURATOR_SIGN_TTL` (seconds, optional, `config.json` key `curator_sign_ttl`) shortens the URLs' lifetime from the default 30 minutes; set it to 60 to watch re-signing in the Network tab.
-The deployment keys still serve the open dialog, the rrd cache and the catalog; dropping them from `/config.json` is a later phase.
+With Basic auth on, `/config.json` is only readable by authenticated users; the endgame (server-side URL pre-signing, so browsers never hold AK/SK at all) is a later phase.

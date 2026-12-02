@@ -83,7 +83,7 @@ impl RrdConvertCommand {
                 re_data_source::tos::convert_lerobot_dataset(
                     re_data_source::tos::TosDatasetSource {
                         location,
-                        access: credentials.clone().into(),
+                        credentials: credentials.clone(),
                         rrd_artifacts: rrd_artifacts.clone(),
                     },
                 )

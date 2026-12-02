@@ -528,27 +528,18 @@ impl App {
                 self.load_data_source(store_hub, egui_ctx, &data_source);
             }
 
-            SystemCommand::LoadTosDataset {
-                location,
-                region,
-                curator_dataset,
-            } => {
+            SystemCommand::LoadTosDataset { location, region } => {
                 // Credentials come from the deployment/user config, whose fetch may still be
                 // in flight — queue the open, `process_pending_tos_opens` finishes it.
                 crate::viewer_config::request();
                 self.pending_tos_opens
-                    .push(super::session_restore::PendingTosOpen {
-                        location,
-                        region,
-                        curator_dataset,
-                    });
+                    .push(super::session_restore::PendingTosOpen { location, region });
                 // The user asked for this dataset explicitly; don't also bring back the
                 // previous session on top of it.
                 self.session_restore_attempted = true;
                 // Nor greet them with the startup credentials prompt: entering through a
-                // link is its own flow — a console-signed open (curation console's
-                // "Visualize") needs no credentials at all, and a plain tos:// link
-                // raises the on-demand prompt by itself if keys turn out to be missing.
+                // link is its own flow — a tos:// link raises the on-demand prompt by
+                // itself if keys turn out to be missing.
                 self.startup_credentials_prompt_attempted = true;
                 egui_ctx.request_repaint();
             }

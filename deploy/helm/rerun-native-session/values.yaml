@@ -3,19 +3,19 @@
 #   kubectl -n <namespace> create secret generic <your-name>-vnc \
 #       --from-literal=session_password=<password>
 #   helm install <your-name> deploy/helm/rerun-native-session -n <namespace> \
-#       -f <the same values file dataverse uses> --set existingPasswordSecret=<your-name>-vnc
+#       -f <the same values file dataverse-rerun uses> --set existingPasswordSecret=<your-name>-vnc
 #
 # Objects are named rerun-native-<release name> — lowercase letters, digits and dashes.
 #
-# The field layout is deliberately a SUBSET of the dataverse chart's: point -f at the same values
+# The field layout is deliberately a SUBSET of the dataverse-rerun chart's: point -f at the same values
 # file and the image, the region and the credentials Secret carry over untouched, while the fields
-# this chart has no use for (curator.*, apig.*, vllm.*, …) are simply ignored. The session password
+# this chart has no use for (apig.*, catalog.storage, …) are simply ignored. The session password
 # Secret is the one thing supplied separately.
 #
-# Prerequisite: dataverse is deployed in the same namespace. This chart reuses its credentials
+# Prerequisite: dataverse-rerun is deployed in the same namespace. This chart reuses its credentials
 # Secret and hangs its Ingress off the same APIG gateway; it creates neither.
 
-# The ReRun image — the same one dataverse runs, at the same field path so `-f` picks it up. Here it
+# The ReRun image — the same one dataverse-rerun runs, at the same field path so `-f` picks it up. Here it
 # runs in MODE=native: the native viewer on a virtual display, served to the browser over noVNC.
 # A full reference including the tag, e.g. <registry>/rerun:<tag>.
 image:
@@ -27,7 +27,7 @@ image:
 # internet, which is what ingress.enabled=true does.
 #
 # REQUIRED, and it comes from a Secret you create. The chart takes no plaintext password, for the
-# same reason the dataverse chart takes no credentials: Helm stores values verbatim in the release
+# same reason the dataverse-rerun chart takes no credentials: Helm stores values verbatim in the release
 # history, where anyone who can run `helm get values` could read it back.
 #
 #   kubectl -n <namespace> create secret generic <release>-vnc \
@@ -42,22 +42,22 @@ existingPasswordSecret: ""
 geometry: 1280x800
 
 tos:
-  # Same field path as dataverse, and the same derivation: the session runs inside the cloud, so its
+  # Same field path as dataverse-rerun, and the same derivation: the session runs inside the cloud, so its
   # endpoint is https://tos-s3-<region>.ivolces.com unless overridden below.
   region: cn-beijing
   # Empty = derived from the region. Override it only when the cluster has no internal route to TOS
   # — point it at the public endpoint (https://tos-s3-<region>.volces.com) in that case.
   endpointInternal: ""
-  # Cache bucket for converted rrd artifacts; "off" disables it. Sharing dataverse's value keeps the
+  # Cache bucket for converted rrd artifacts; "off" disables it. Sharing dataverse-rerun's value keeps the
   # native session's cache consistent with the web viewer's.
   rrdArtifactsUrl: "off"
-  # The cache bucket's region; empty = `region` above. Same field as the dataverse chart's, so
+  # The cache bucket's region; empty = `region` above. Same field as the dataverse-rerun chart's, so
   # a shared values file keeps both viewers pointed at the same bucket in the same region.
   rrdArtifactsRegion: ""
 
 catalog:
   # HuggingFace mirror; empty reaches the official site, which is right outside China.
-  # Same field path as dataverse, so its value is reused.
+  # Same field path as dataverse-rerun, so its value is reused.
   hfEndpoint: https://hf-mirror.com
 
 # How many rrd artifacts to download in parallel. Higher than the web viewer's default on purpose:
@@ -65,18 +65,18 @@ catalog:
 # which is 4.
 rrdArtifactsPrefetch: "8"
 
-# The deployment's web viewer address (e.g. the dataverse APIG domain,
+# The deployment's web viewer address (e.g. the dataverse-rerun APIG domain,
 # https://console-xxx.apig.cn-beijing.volceapi.com) — the base of the "Web viewer" share links
 # this session's viewer produces. Empty = links carry the https://web_viewer_dns/ placeholder,
 # to be replaced by hand.
 webViewerUrl: ""
 
 secrets:
-  # Name of dataverse's application-credentials Secret, optionally carrying tos_access_key,
+  # Name of dataverse-rerun's application-credentials Secret, optionally carrying tos_access_key,
   # tos_secret_key and hf_token — a Secret without the AK/SK works too, the viewer then asks the
-  # user for credentials once per session. Same field path as dataverse's values, so its value is
-  # reused; the default is what a release named `dataverse` produces.
-  existingSecret: dataverse-secrets
+  # user for credentials once per session. Same field path as dataverse-rerun's values, so its value is
+  # reused; the default is what a release named `dataverse-rerun` produces.
+  existingSecret: dataverse-rerun-secrets
 
 ingress:
   # false keeps the session off the public internet — the safest option, and the right one for a
@@ -85,10 +85,10 @@ ingress:
   #   then open http://127.0.0.1:9092/vnc.html?autoconnect=true&resize=scale
   enabled: true
 
-  # The ingress class dataverse's gateway declares, which is what makes this session appear on that
-  # gateway. The default is what a release named `dataverse` derives; with any other release name,
+  # The ingress class dataverse-rerun's gateway declares, which is what makes this session appear on that
+  # gateway. The default is what a release named `dataverse-rerun` derives; with any other release name,
   # or an explicit apig.ingressClassName over there, set it to match.
-  className: dataverse-apig
+  className: dataverse-rerun-apig
 
   # The host is only a gateway routing key, never real DNS. Each session's host earns its own
   # auto-assigned *.volceapi.com domain, which is what keeps sessions separate.

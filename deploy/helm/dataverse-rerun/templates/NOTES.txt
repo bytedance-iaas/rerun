@@ -1,11 +1,7 @@
-{{- $base := include "dataverse.web.basePath" . -}}
-dataverse is deployed as {{ include "dataverse.fullname" . }} in namespace {{ .Release.Namespace }}.
+{{- $base := include "dataverse-rerun.web.basePath" . -}}
+dataverse-rerun is deployed as {{ include "dataverse-rerun.fullname" . }} in namespace {{ .Release.Namespace }}.
 
-ReRun:    {{ include "dataverse.rerunName" . }}-0 (2/2: web + catalog), disk server-data-{{ include "dataverse.rerunName" . }}-0 ({{ .Values.catalog.storage.size }}, {{ .Values.catalog.storage.className }})
-{{ if .Values.curator.enabled }}Curation: {{ include "dataverse.fullname" . }}-curation-0 (1/1){{ else }}Curation: not deployed (curator.enabled=false){{ end }}
-{{- if .Values.vllm.enabled }}
-vLLM:     {{ include "dataverse.fullname" . }}-vllm (1 GPU x {{ .Values.vllm.gpuCount }})
-{{- end }}
+ReRun:    {{ include "dataverse-rerun.rerunName" . }}-0 (2/2: web + catalog), disk server-data-{{ include "dataverse-rerun.rerunName" . }}-0 ({{ .Values.catalog.storage.size }}, {{ .Values.catalog.storage.className }})
 
 1. Wait for the pods:
 
@@ -13,14 +9,14 @@ vLLM:     {{ include "dataverse.fullname" . }}-vllm (1 GPU x {{ .Values.vllm.gpu
 
 {{- if .Values.apig.enabled }}
 
-2. Everything is published on {{ if .Values.apig.create }}the gateway this release provisions{{ else }}adopted gateway {{ include "dataverse.apig.resolvedId" . }}{{ end }} (class {{ include "dataverse.apig.ingressClassName" . }}), on one host:
+2. Everything is published on {{ if .Values.apig.create }}the gateway this release provisions{{ else }}adopted gateway {{ include "dataverse-rerun.apig.resolvedId" . }}{{ end }} (class {{ include "dataverse-rerun.apig.ingressClassName" . }}), on one host:
 
-     {{ include "dataverse.apig.host" . }}
+     {{ include "dataverse-rerun.apig.host" . }}
 {{- if and .Values.apig.create (not .Values.apig.existingId) }}
 
    A new gateway takes a few minutes to come up:
 
-     kubectl get apiginstance {{ include "dataverse.fullname" . }}-apig
+     kubectl get apiginstance {{ include "dataverse-rerun.fullname" . }}-apig
      kubectl -n {{ .Release.Namespace }} get ingress -o wide
 
    Later upgrades take no extra flags — leave apig.existingId empty and the routes stay bound:
@@ -31,7 +27,7 @@ vLLM:     {{ include "dataverse.fullname" . }}-vllm (1 GPU x {{ .Values.vllm.gpu
 3. Get the real URL. The host is a routing key, not public DNS. Its auto-assigned *.volceapi.com
    domain is only visible in the APIG console, never through kubectl:
 
-     https://console.volcengine.com/veapig -> service list (host = {{ include "dataverse.apig.host" . }})
+     https://console.volcengine.com/veapig -> service list (host = {{ include "dataverse-rerun.apig.host" . }})
 
    ⚠️ Do NOT verify by curling the CLB IP with a Host header: APIG answers 401 with error code
       010002 that way for every host, working ones included. Test the assigned domain instead.
@@ -39,7 +35,6 @@ vLLM:     {{ include "dataverse.fullname" . }}-vllm (1 GPU x {{ .Values.vllm.gpu
    That one domain carries every entry point:
 
      {{ printf "%-12s" (printf "%s/" $base) }} web viewer{{ if .Values.web.basicAuth.enabled }} (Basic auth){{ end }}{{ if $base }} — everything ReRun serves over HTTP lives under it{{ end }}
-     {{ if .Values.curator.enabled }}{{ printf "%-12s" "/curation" }} curation console{{ if .Values.web.basicAuth.enabled }} (same account table as the viewer){{ end }}{{ else }}(no curation console — curator.enabled=false){{ end }}
      gRPC         catalog server, from Python:
                     CatalogClient("rerun+https://<domain>:443"{{ if .Values.catalog.tokenAuth.enabled }}, token=<token>{{ end }})
      {{ printf "%-12s" (printf "%s/downloads/" $base) }} SDK wheel downloads (Linux + macOS; the viewer ships inside the wheel)
@@ -47,7 +42,7 @@ vLLM:     {{ include "dataverse.fullname" . }}-vllm (1 GPU x {{ .Values.vllm.gpu
 
 2. No public entry point (apig.enabled=false). Reach the viewer locally:
 
-     kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "dataverse.rerunName" . }}-web 8080:80
+     kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "dataverse-rerun.rerunName" . }}-web 8080:80
 {{- end }}
 {{- if .Values.catalog.tokenAuth.enabled }}
 
@@ -56,10 +51,10 @@ keep your own copy of it — the `rerun` binary ships inside the SDK wheel this 
 
   rerun server generate-token --secret <your server_token_secret> \
       --user <name> --permission read --expiration 90d \
-      --server-host <gateway domain> --server-host {{ include "dataverse.rerunName" . }}-headless.{{ .Release.Namespace }}.svc.cluster.local
+      --server-host <gateway domain> --server-host {{ include "dataverse-rerun.rerunName" . }}-headless.{{ .Release.Namespace }}.svc.cluster.local
 {{- end }}
 
 In-cluster access, which never leaves the private network:
 
-  web:     http://{{ include "dataverse.rerunName" . }}-web.{{ .Release.Namespace }}.svc.cluster.local{{ $base }}/
-  catalog: rerun+http://{{ include "dataverse.rerunName" . }}-headless.{{ .Release.Namespace }}.svc.cluster.local:51234
+  web:     http://{{ include "dataverse-rerun.rerunName" . }}-web.{{ .Release.Namespace }}.svc.cluster.local{{ $base }}/
+  catalog: rerun+http://{{ include "dataverse-rerun.rerunName" . }}-headless.{{ .Release.Namespace }}.svc.cluster.local:51234

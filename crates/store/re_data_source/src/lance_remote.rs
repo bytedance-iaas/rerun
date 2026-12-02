@@ -617,10 +617,6 @@ impl<S: DatasetStore + 'static> DatasetStore for LanceVirtualStore<S> {
         }
     }
 
-    fn loose_files_expected(&self) -> bool {
-        false
-    }
-
     fn dataset_version(&self) -> Option<String> {
         // The Lance manifest versions — the wasm artifacts fallback reproduces this exact
         // string from the `_versions/` manifest file names, so keep the format in sync with

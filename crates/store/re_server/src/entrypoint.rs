@@ -1164,12 +1164,12 @@ async fn ensure_manifest_handler(
 
     let source = re_data_source::tos::TosDatasetSource {
         location,
-        access: re_data_source::tos::TosAccess::Keys(re_data_source::tos::TosCredentials {
+        credentials: re_data_source::tos::TosCredentials {
             endpoint: re_data_source::tos::endpoint_for_region(&region, &deployment_endpoint),
             access_key: dataset_ak,
             secret_key: dataset_sk,
             session_token: dataset_token,
-        }),
+        },
         rrd_artifacts: None,
     };
     let artifacts = re_data_source::rrd_artifacts::RrdArtifactsConfig {
