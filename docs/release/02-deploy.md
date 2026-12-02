@@ -1,8 +1,7 @@
 # 部署指南
 
 本文把整套 Rerun 云服务部署到一个火山引擎 VKE 集群,使用 Helm chart(`deploy/helm/`)。
-常驻服务是 `dataverse` chart —— 一个 chart 打包 **ReRun**(web viewer + catalog server)与
-**质检台**两个组件,以及它们共用的 APIG 网关入口;
+常驻服务是 `dataverse-rerun` chart —— 打包 **ReRun**(web viewer + catalog server)及其 APIG 网关入口;
 按需的 native viewer 会话是另一个 chart `rerun-native-session`(第 6 节)。
 全程约 30 分钟,其中等云资源(CLB、网关)就绪约 10 分钟。
 
@@ -19,7 +18,6 @@
   ```
 
   只有别的 apiVersion(或 grep 无输出)都算不满足,先找集群管理员装/升级 APIG 组件;
-  (质检台不再需要 fsx CSI 驱动:数据面已改为 TOS SDK 直连,不挂载任何桶。)
 - （仅当**新建独立 APIG 网关**时,见 2.4)当前集群 VPC 内的子网 ID,给新网关及其前置 CLB 用;网关多副本高可用,建议备 2 个【不同可用区】的子网。复用已有网关(2.3 推荐做法)不需要子网。查法 — 抄本集群任一正常 LoadBalancer Service 的注解:
 
   ```sh
@@ -31,15 +29,13 @@
 - 一个火山引擎账户,已开通 TOS 服务,具备读写权限,容量足够存放数据集;
 - (可选)该账户下一对有 TOS 读写权限的 AK/SK。**缺省部署不需要它**:不配时,
   viewer 会在每个用户第一次需要读 TOS 时弹框请用户输入自己的凭证(AK/SK 或 STS 临时凭证,
-  会话内记住,菜单「配置火山凭证」随时可改);火山 HF 缓存和质检台跳转的数据集本来就不需要凭证。
-  但有四件事**只认部署级 AK/SK**:质检台的 TOS 读写、catalog 的 tos:// 注册、
+  会话内记住,菜单「配置火山凭证」随时可改);火山 HF 缓存里的数据集本来就不需要凭证。
+  但有三件事**只认部署级 AK/SK**:catalog 的 tos:// 注册、
   桶 CORS 的自动配置(4.3)、以及全体用户共享的 rrd 缓存写入 —— 需要它们就配上(2.2 的可选段);
 - 一个 rrd 缓存桶(viewer 写转换产物,可与数据桶同一个),建议建在部署所在的地域(下文 `tos.region`);
   建在别的地域也行,但要多配一行 `tos.rrdArtifactsRegion` 告诉系统它在哪;
   数据集桶没有任何地域要求,打开数据集时单独选;
-  (质检台不需要预留专门的桶:数据集来源与交付去向都是用户在界面上运行时
-  填的 tos:// 路径,AK/SK 对哪些桶有权限就能用哪些桶。)
-- rerun 镜像和 robot_curator 镜像的仓库地址。
+- rerun 镜像的仓库地址。
 
 **本机工具**:kubectl、helm(≥ 3.8)、openssl。
 
@@ -62,7 +58,7 @@ git checkout <分支名> # like: release_v1
 | 凭证 | 用途 | 来源 |
 |---|---|---|
 | token 签名密钥 | catalog server 验证用户 token 用的"印章":server 拿它验签,你拿它给用户签发 token(见第 5 节) | 本节用 openssl 生成:**自己留一份**,同时写入集群 Secret |
-| web 登录账号表 | 浏览器打开 web viewer / 质检台时的用户名密码(存的是密码哈希) | 本节生成并直接写入集群 Secret |
+| web 登录账号表 | 浏览器打开 web viewer 时的用户名密码(存的是密码哈希) | 本节生成并直接写入集群 Secret |
 | (可选)火山引擎 AK/SK | 部署级的 TOS 默认凭证。**缺省不配**:viewer 用户各自带自己的凭证(首次需要时弹框输入);见本节末"可选:部署级 AK/SK" | 火山引擎控制台(第 1 节资源侧) |
 
 特别注意:**token 签名密钥和火山引擎 AK/SK 是两回事**。
@@ -83,7 +79,7 @@ kubectl create namespace $DATAVERSE_NS
 
 ```sh
 
-# web viewer / 质检台的登录账号:
+# web viewer 的登录账号:
 export WEB_USER="##############"
 export WEB_PASS="##############"
 
@@ -102,20 +98,13 @@ echo "$SERVER_TOKEN_SECRET"   # 抄走存好,后面不会再打印
 # - server_token_secret:catalog 的 token 签名密钥(上面 openssl 生成的那串)。server 只用它
 #   验签,不会替你保管;签发在你手里那份上做(第 5 节)。
 # - web_htpasswd:登录账号表。key 名指的是它的【格式】(Apache 密码表:
-#   「用户名:密码哈希」,nginx 和质检台都认这个格式验证),不需要 htpasswd 工具,
+#   「用户名:密码哈希」,nginx 按这个格式验证),不需要 htpasswd 工具,
 #   哈希由 openssl 现场生成,账号表只存在于这个 Secret 里。
-# - curator_master_key:质检台的主密钥,加密它库里保存的所有密钥(TOS 访问密钥、
-#   VLM API key 都是部署后在质检台界面里添加的,不再经 Secret 注入)。
-#   ⚠️ 它和 token 签名密钥一样要**自己备份一份**:丢了的话库里存的密钥全部解不开,只能逐个重填。
 # - 访问 HF 私有数据集才需要再加 --from-literal=hf_token=<token>。
 # 注意这里【没有】AK/SK —— 这是缺省形态:viewer 用户各自带自己的凭证。
 # 要配部署级默认凭证见下面"可选:部署级 AK/SK"。
-export CURATOR_MASTER_KEY="$(openssl rand -base64 32)"
-echo "$CURATOR_MASTER_KEY"   # 抄走存好,同 token 签名密钥一个待遇
-
-kubectl -n $DATAVERSE_NS create secret generic dataverse-secrets \
+kubectl -n $DATAVERSE_NS create secret generic dataverse-rerun-secrets \
     --from-literal=server_token_secret="$SERVER_TOKEN_SECRET" \
-    --from-literal=curator_master_key="$CURATOR_MASTER_KEY" \
     --from-literal=web_htpasswd="$WEB_USER:$(openssl passwd -apr1 "$WEB_PASS")"
 ```
 
@@ -126,17 +115,17 @@ kubectl -n $DATAVERSE_NS create secret generic dataverse-secrets \
 - **web / native viewer**:用户第一次打开需要凭证的 TOS 数据集时弹框输入自己的
   AK/SK 或 STS 临时凭证,会话内记住;菜单「配置火山凭证」随时可更新;凭证失效(403)自动作废重问。
   原生 viewer 还可勾选"在本机记住"写入本机 `~/.rerun/config.json`;
-- **免凭证来源不受影响**:火山 HF 缓存(4.5)、从质检台"可视化"跳转的数据集(质检台代签)都照常打开;
-- **暂不可用,直到配上部署级凭证**:质检台的 TOS 读写、catalog 的 tos:// 注册、
+- **免凭证来源不受影响**:火山 HF 缓存(4.5)里的数据集照常打开;
+- **暂不可用,直到配上部署级凭证**:catalog 的 tos:// 注册、
   桶 CORS 自动配置(4.3 有手动后备)、全体用户共享的 rrd 缓存写入
   (用户自带的凭证若对缓存桶有写权限,缓存对该用户仍然生效)。
 
-要配部署级默认凭证(全体用户共用、上述四项全部启用),把 AK/SK 补进同一个 Secret:
+要配部署级默认凭证(全体用户共用、上述三项全部启用),把 AK/SK 补进同一个 Secret:
 
 ```sh
 export TOS_ACCESS_KEY="##############"
 export TOS_SECRET_KEY="##############"
-kubectl -n $DATAVERSE_NS patch secret dataverse-secrets --type merge \
+kubectl -n $DATAVERSE_NS patch secret dataverse-rerun-secrets --type merge \
     -p "{\"stringData\":{\"tos_access_key\":\"$TOS_ACCESS_KEY\",\"tos_secret_key\":\"$TOS_SECRET_KEY\"}}"
 # 已在运行的部署补配后要滚动重启才生效(第 7 节)。
 ```
@@ -153,9 +142,7 @@ InvalidAccessKeyId(看着像权限问题,其实不是)。所有组件都支持�
 时限按需设短),人员在 viewer 弹框里输入,过期重签重输。在这个形态下:
 
 - viewer 读数据、rrd 产物缓存读写、桶 CORS 自动配置,全部用输入的会话凭证完成;
-- 火山 HF 缓存、质检台跳转的数据集本来就零凭证;
-- 质检台的 TOS 访问密钥在它自己界面里添加(主密钥加密保存),同样可以给它限时 STS,
-  过期在界面里更新;
+- 火山 HF 缓存里的数据集本来就零凭证;
 - **两个例外是结构性的**,零凭证/纯 STS 下不可用,需要时单独给一个窄权限的长期账号:
   1. **catalog 的 tos:// 注册**:注册后的对象会在任意时刻被 catalog 重新读取(缓存回填、
      客户端查询),过期即废的 STS 无法承担 —— 这不是实现限制,是"长期可读"的语义要求;
@@ -174,7 +161,6 @@ InvalidAccessKeyId(看着像权限问题,其实不是)。所有组件都支持�
 # 完整镜像地址(必须带 tag):chart 不跟踪镜像版本,tag 每次构建都不同,必须显式给。
 image:
   rerun: <仓库地址>/rerun:<tag>
-  curator: <仓库地址>/robot_curator:<tag>
 
 apig:
   # 复用集群里已有的 APIG 网关(推荐):create 保持 false,填平台实例 id。
@@ -209,33 +195,31 @@ tos:
   # rrdArtifactsRegion: <缓存桶所在地域,如 cn-beijing;与部署同地域则不用填>
 
 secrets:
-  existingSecret: dataverse-secrets       # = 2.2 建的那个 Secret
+  existingSecret: dataverse-rerun-secrets       # = 2.2 建的那个 Secret
+
+web:
+  # ReRun 的网页部分整体挂在这个路径下(本文档的标准写法,后文路径都以它为准)。
+  # 域名根路径因此让出来,可以和别的服务共用同一个域名。
+  basePath: /rerun
 ```
 
 密钥已在 2.2 建进集群,这里只引用 Secret 名字 — **values 文件里没有任何密钥**。
 chart 不接受明文密钥输入,也不会自己渲染 Secret:helm 的 release 记录会原样保存 values,
-`helm get values` 就能读回来,所以这两个 Secret 名字是必填项,缺了会在渲染阶段直接报错。
+`helm get values` 就能读回来,所以这个 Secret 名字是必填项,缺了会在渲染阶段直接报错。
 后续增删登录账号见第 7 节。
 
 集群里还没有 APIG 网关、或就是要一个独立网关,改用新建方式,见 **2.4**。
 
-区域不是 cn-beijing(改 `tos.region` 一处;rrd 缓存桶若不在该地域,再配上 `tos.rrdArtifactsRegion`)、或要用其他开关(不部署质检台、presign 走内网等),
-参数全集和默认值见 [`deploy/helm/dataverse/values.yaml`](../../deploy/helm/dataverse/values.yaml) 的注释。
+区域不是 cn-beijing(改 `tos.region` 一处;rrd 缓存桶若不在该地域,再配上 `tos.rrdArtifactsRegion`)、或要用其他开关(presign 走内网等),
+参数全集和默认值见 [`deploy/helm/dataverse-rerun/values.yaml`](../../deploy/helm/dataverse-rerun/values.yaml) 的注释。
 
-**和别的服务共用一个域名**(例如域名根路径 `/` 归 DataVerse 平台):在 values 里加
+**关于 `web.basePath: /rerun`**:viewer 在 `https://<域名>/rerun/`(只输到 `/rerun` 也会自动跳过去),SDK 下载在 `/rerun/downloads/sdk/`,用户指南网页版在 `/rerun/docs/`。
 
-```yaml
-web:
-  basePath: /rerun        # ReRun 整体挂在这个路径下;默认空 = 挂在域名根路径
-  # daftUrl: /curation    # 质检台地址;默认空 = viewer 按自己的挂载路径推导(/rerun/ 的上一级,即域名根路径)
-```
+- 网关上 ReRun 只占一条 HTTP 路由 `/rerun`(Prefix,原样转发、不改写路径),域名根路径及其余路径都让出来给同域名的其他服务;
+- catalog 的 HTTP 端点(`/api`、`/catalog`、`/version`)由 web 容器的 nginx 在 `/rerun/` 下转发,不单独占网关路由;
+- catalog 的 gRPC 路由不受影响(`/rerun.cloud.v1alpha1.RerunCloudService`,客户端连 `rerun+https://<域名>:443`)。
 
-之后 viewer 在 `https://<域名>/rerun/`,SDK 下载在 `/rerun/downloads/sdk/`,用户指南网页版在 `/rerun/docs/`;
-网关上 ReRun 只占一条 HTTP 路由 `/rerun`(Prefix,原样转发、不改写路径),
-catalog 的 `/api`、`/catalog`、`/version` 改由 web 容器的 nginx 在 `/rerun/` 下转发,域名根路径及其余路径都让出来;
-catalog 的 gRPC 路由不变(仍是 `/rerun.cloud.v1alpha1.RerunCloudService`,客户端照旧连 `rerun+https://<域名>:443`)。
-需要支持 `BASE_PATH` 的 rerun 镜像(与本 chart 0.3.0 同期或更新),旧镜像仍挂在根路径,`/rerun` 路由会找不到页面。
-下文 4.2、4.6、第 5 节里的 `/`、`/downloads/` 都相应换成 `/rerun/`、`/rerun/downloads/`。
+这套部署独占一个域名、想让 viewer 直接在根路径 `/` 上时,删掉 `web` 这一段即可(默认空 = 挂在域名根路径);后文所有路径相应去掉 `/rerun` 前缀。
 
 ### 2.4 改为新建独立 APIG 网关(可选)
 
@@ -251,74 +235,12 @@ catalog 的 gRPC 路由不变(仍是 `/rerun.cloud.v1alpha1.RerunCloudService`,�
 - ⚠️ 这样建出来的网关会被 `helm uninstall` 一起删掉,自动分配的 `*.volceapi.com` 域名随之失效;
   想保住它,**在卸载之前**先 `apig.retainOnDelete=true` 跑一次 upgrade。
 
-### 2.5 启用自带的 vLLM 后端(可选)
-
-质检台的模型检查需要一个 VLM 后端。方舟等外部后端的 API key 是部署后在质检台界面里添加的(主密钥加密保存),不经 Secret。
-chart 还内置了一套 **vLLM 部署**,默认关闭(`vllm.enabled: false`,因为要 GPU);
-打开后它会自动以 `self-hosted` 为名注册进质检台的后端列表,界面里直接可选,不用手抄任何地址。
-
-前提:集群里有 NVIDIA GPU 节点(`nvidia.com/gpu` 资源可分配)。
-默认参数已按"32B 模型 + 单张 96GB GPU"调好(显存利用率、上下文长度等,见 values 里 `vllm.extraArgs` 的注释)。
-
-vLLM 本体用的是**公开镜像**(`vllm/vllm-openai`,chart 默认已配好走 daocloud 代理,不用填);
-模型权重默认由一个下载容器在 vLLM 启动前**经火山内网预取**到 GPU 节点本地盘(下载容器镜像自动复用 `image.curator`,同样不用填)。
-所以 values 文件里只需要:
-
-```yaml
-vllm:
-  enabled: true
-
-  # 以下都可不配。默认跑 Cosmos-Reason2-32B,需要单张 96GB 显存的卡。
-
-  # 可选:换模型 —— 两行一起改(下面以 8B 为例,单张 24GB 卡就能跑):
-  # weightFetch:
-  #   modelName: Cosmos-Reason2-8B             # 下载哪个模型(加载路径自动跟着它)
-  # servedModelName: nvidia/Cosmos-Reason2-8B  # API 对外报的模型名
-
-  # 可选:钉到指定 GPU 节点。不填则调度器自己挑 —— 注意它只认 GPU【数量】不认显存,
-  # 集群里混着不同显存的卡时,建议钉到显存够的节点上:
-  # nodeHostname: <节点的 kubernetes.io/hostname>
-```
-
-要点:
-
-- 权重落在 GPU 节点本地盘(emptyDir),不进镜像也不占 TOS;pod 重建时下载是幂等的,已完整就秒过。
-  节点本地盘要留出模型体量的空间(32B fp16 约 64GB)。
-- 大模型加载慢是正常的,就绪探针给了约 10 分钟窗口;`kubectl -n $DATAVERSE_NS get pods` 看到 vllm pod Ready 即可用。
-- 显存不够(OOM)或嫌上下文太小:`gpuCount: 2`,并在 `extraArgs` 里加 `--tensor-parallel-size` 和 `"2"` 两行。
-  GPU 节点有污点或要挑卡型,用 `vllm.tolerations` / `vllm.nodeSelector`。
-- 部署完成后再开也一样:改 values 后 `helm upgrade`(第 7 节),质检台自动滚动,后端列表里出现 `self-hosted`。
-- 内网预取(oniond + ivolces 镜像源)只在火山云内可用。集群不在火山云时改从 HuggingFace 直拉
-  (走默认的 hf-mirror 镜像;私有模型再往 2.2 的 dataverse-secrets 里补一个 hf_token key):
-
-  ```yaml
-  vllm:
-    enabled: true
-    weightFetch:
-      enabled: false                        # 关掉内网预取,vLLM 自己拉
-    model: nvidia/Cosmos-Reason2-32B        # 改写 HF repo id(默认是本地路径)
-    servedModelName: nvidia/Cosmos-Reason2-32B
-  ```
-
-另外,如果你**已有现成的** vLLM(或任何 OpenAI 兼容)推理服务,不想让 chart 再拉一套,
-就不开 `vllm.enabled`,把服务地址登记进 `curator.vlmBackends`(质检台没有自动发现,不登记就选不到):
-
-```yaml
-curator:
-  vlmBackends:
-    my-vllm:                                  # 界面里显示的后端名,自己起
-      endpoint: http://<服务地址>:8000/v1      # OpenAI 兼容地址,以 /v1 结尾,须从质检台 pod 可达
-      model: <模型名>                          # 与该服务的 --served-model-name 一致
-```
-
-两者可并存;`vlmBackends` 里出现同名 `self-hosted` 条目时,以你写的为准。
-
 ## 3. 安装
 
 namespace 和密钥都已在 2.2 就位,安装就一条命令:
 
 ```sh
-helm install dataverse deploy/helm/dataverse \
+helm install dataverse-rerun deploy/helm/dataverse-rerun \
     -n $DATAVERSE_NS \
     -f deploy/secrets/values-prod.yaml
 ```
@@ -330,7 +252,7 @@ helm install dataverse deploy/helm/dataverse \
 
 ```sh
 kubectl -n $DATAVERSE_NS get pods
-# 预期:rerun-cloud-0 2/2 Running,dataverse-curation-0 1/1 Running
+# 预期:rerun-cloud-0 2/2 Running
 
 kubectl get apiginstance -n $DATAVERSE_NS
 # 等 PHASE=Running(偶发返回空列表,重试确认,不要据此断言实例不存在)
@@ -339,8 +261,8 @@ kubectl get apiginstance -n $DATAVERSE_NS
 ### 4.2 查网关域名
 
 自动分配的 `*.volceapi.com` 域名只能在 APIG 控制台看,kubectl 查不到:
-[console.volcengine.com/veapig](https://console.volcengine.com/veapig) → 服务列表,找 host 为 `dataverse-web.apig.internal` 的行,对应的域名就是整套服务的**唯一公网入口**:
-web viewer(`/`)、质检台(`/curation`)、catalog 的 gRPC(网关按路径分流到 51234,客户端连 `rerun+https://<域名>:443`)、SDK 下载(`/downloads/`)全在这一个域名上。
+[console.volcengine.com/veapig](https://console.volcengine.com/veapig) → 服务列表,找 host 为 `dataverse-rerun-web.apig.internal` 的行(即 `<release 名>-web.apig.internal`),对应的域名就是整套服务的**唯一公网入口**:
+web viewer(`/rerun/`)、catalog 的 gRPC(网关按路径分流到 51234,客户端连 `rerun+https://<域名>:443`)、SDK 下载(`/rerun/downloads/`)全在这一个域名上。
 查到后存进环境变量,后文引用:
 
 ```sh
@@ -350,7 +272,7 @@ export GW_DOMAIN=<控制台查到的域名>   # 例 xxxx.apigateway-cn-beijing.v
 ### 4.3 TOS 桶 CORS(自动,一般无需操作)
 
 浏览器直读 TOS 需要桶上有放行 viewer 域名的 CORS 规则(浏览器的跨域安全机制),否则打不开 `tos://` 数据集。
-本产品**自动处理**:web viewer 每次打开一个桶,会先经同域 `/api/ensure-cors` 请 catalog server 检查该桶的 CORS,缺我们的规则就补上(只追加,不覆盖桶上别家的规则)。
+本产品**自动处理**:web viewer 每次打开一个桶,会先经同域 `/rerun/api/ensure-cors` 请 catalog server 检查该桶的 CORS,缺我们的规则就补上(只追加,不覆盖桶上别家的规则)。
 所以运行时用新桶、甚至新建的桶,都不需要预先配置。配置动作用的凭证按序取:
 **用户在 viewer 里输入的会话凭证**(随这次同源请求发给 catalog server,仅用于本次配置,不存储)
 → 部署级 AK/SK(2.2 的可选段)。也就是说零凭证部署下自动配置照样可用,
@@ -379,16 +301,15 @@ token 的签发见第 5 节。
 
 viewer 菜单里的「从火山 HF 缓存打开」读的是内部 HF 镜像缓存(公开读的 `ai-infra` TOS 桶,
 北京,数据集清单见 huggingface-mirror.bytedance.net/all)。**不需要任何配置和凭证**:
-该桶不发 CORS 头,浏览器不能直读,web viewer 自动改走同域 `/api/hf-cache` 路径 ——
-网关已把 `/api` 路由到 catalog server,由它转发(只放行该桶 `dataset/` 下的只读请求,
+该桶不发 CORS 头,浏览器不能直读,web viewer 自动改走同域 `/rerun/api/hf-cache` 路径 ——
+web 容器把 `/rerun/api` 转给 catalog server,由它转发(只放行该桶 `dataset/` 下的只读请求,
 不是开放代理);原生 viewer 直连公网端点。
 ⚠️ `ai-infra` 桶仅限内部使用,对客部署请勿把它的入口暴露给客户(菜单项跟镜像走,
 对客镜像裁掉此功能或换自建缓存桶,布局规范相同即可)。
 
 ### 4.6 验证
 
-浏览器打开 `https://<域名>`,用 2.2 建的账号登录,应看到 viewer 界面;
-`https://<域名>/curation` 应看到质检台(共用账号表,免再登录)。
+浏览器打开 `https://<域名>/rerun/`,用 2.2 建的账号登录,应看到 viewer 界面。
 完整验证清单见 [03-test.md](03-test.md)。
 
 ## 5. 签发 catalog token
@@ -398,10 +319,10 @@ viewer 菜单里的「从火山 HF 缓存打开」读的是内部 HF 镜像缓�
 集群 Secret 里那份是给 server 验签用的,不是你的取用点。
 
 先装 SDK(`rerun` 命令随 wheel 一起分发,与在跑的 server 出自同一次构建,版本天然一致):
-浏览器开 `https://$GW_DOMAIN/downloads/sdk/`(用 2.2 建的账号)看 wheel 文件名,然后
+浏览器开 `https://$GW_DOMAIN/rerun/downloads/sdk/`(用 2.2 建的账号)看 wheel 文件名,然后
 
 ```sh
-pip install "https://<用户名>:<密码>@$GW_DOMAIN/downloads/sdk/<wheel 文件名>"
+pip install "https://<用户名>:<密码>@$GW_DOMAIN/rerun/downloads/sdk/<wheel 文件名>"
 ```
 
 之后每来一个用户签一枚:
@@ -420,13 +341,13 @@ rerun server generate-token --secret "$SERVER_TOKEN_SECRET" \
 - 用法:云外 `CatalogClient("rerun+https://$GW_DOMAIN:443", token=<token>)`,云内 `CatalogClient("rerun+http://rerun-cloud-headless.<ns>.svc.cluster.local:51234", token=<token>)`。
 
 密钥丢了怎么办:换一串新的(`openssl rand -base64 32`),按第 7 节 `kubectl patch` 进 Secret 并重启 —— 已签发的 token 全部作废,需要重签。
-集群里那份也可以当成一份持久化副本捞回来(`kubectl get secret dataverse-secrets -o jsonpath='{.data.server_token_secret}' | base64 -d`),但那是你自己的管理选择,产品不依赖它。
+集群里那份也可以当成一份持久化副本捞回来(`kubectl get secret dataverse-rerun-secrets -o jsonpath='{.data.server_token_secret}' | base64 -d`),但那是你自己的管理选择,产品不依赖它。
 
 安全边界说明:能读该 namespace Secret 或能 exec 进 pod 的人同样拿得到签名密钥 — 这一层靠收紧 namespace 的 RBAC(最小授权)兜底;0400 文件挡的是密钥被 pod 内非属主进程误读和被顺手带出。
 
 ## 6. 云上 native viewer 会话(按需)
 
-前提:第 3 节的 dataverse 已装好(会话复用它的凭证和网关)。
+前提:第 3 节的 dataverse-rerun 已装好(会话复用它的凭证和网关)。
 
 ```sh
 # 会话密码只能来自 Secret,chart 不接受明文输入(理由同 2.2:values 会原样进 release 记录)。
@@ -462,22 +383,22 @@ kubectl -n $DATAVERSE_NS port-forward pod/rerun-native-qian 9092:8080
 升级(改了 values 之后执行):
 
 ```sh
-helm upgrade dataverse deploy/helm/dataverse -n $DATAVERSE_NS \
+helm upgrade dataverse-rerun deploy/helm/dataverse-rerun -n $DATAVERSE_NS \
     -f deploy/secrets/values-prod.yaml
 ```
 
-**一次性迁移(chart < 0.2.0 升上来)**:0.2.0 给质检台换了持久盘方案(volumeClaimTemplates),
-而这是 StatefulSet 创建后不可变的字段,原地升级会报
-`Forbidden: updates to statefulset spec for fields other than …`。
-先删旧 StatefulSet 再升级(旧版质检台的 /data 是临时盘,没有要保留的数据):
+**从旧的 `dataverse` chart 迁移(一次性)**:chart 改名为 `dataverse-rerun` 后不再包含质检台,而 chart 名写在 StatefulSet 不可变的选择器标签里,所以旧 release 不能原地 `helm upgrade`,要先卸载再安装:
 
 ```sh
-kubectl -n $DATAVERSE_NS delete statefulset dataverse-curation
-helm upgrade dataverse deploy/helm/dataverse -n $DATAVERSE_NS -f deploy/secrets/values-prod.yaml
+helm uninstall dataverse -n $DATAVERSE_NS
+helm install dataverse-rerun deploy/helm/dataverse-rerun -n $DATAVERSE_NS \
+    -f deploy/secrets/values-prod.yaml
 ```
 
-升级后质检台首次就绪前会先建两块 EBS 盘并跑库初始化,等待几分钟属正常
-(`kubectl -n $DATAVERSE_NS rollout status statefulset dataverse-curation --timeout=10m`)。
+- catalog 的数据盘(PVC `server-data-rerun-cloud-0`)卸载时保留,新 release 自动接回,注册记录不丢;
+- values 文件里删掉旧的 `image.curator`、`curator.*`、`vllm.*`、`web.daftUrl`;
+- 想保住原来的公网域名,在 values 的 `apig` 段显式写 `host: dataverse-web.apig.internal`(旧 chart 的默认 host),`secrets.existingSecret` 继续指向原来的 Secret 名;
+- 卸载到安装之间服务不可用;完整说明见 chart README 的 "Migrating from the `dataverse` chart" 一节。
 
 改密钥(密钥在集群 Secret 里,不归 helm 管;chart 看不到内容,改完必须手动重启生效)。
 用 `kubectl patch` 只改要改的 key,**其他 key 原样保留** —— 千万不要重跑 2.2 的 create 命令覆盖写:整个部署的密钥都在这一个 Secret 里,覆盖写会把没列出的 key(尤其 `server_token_secret`)一并抹掉,catalog 认证会当场失效、所有已发 token 作废。
@@ -486,10 +407,10 @@ helm upgrade dataverse deploy/helm/dataverse -n $DATAVERSE_NS -f deploy/secrets/
 ```sh
 export WEB_USER="##############"
 export WEB_PASS="##############"
-kubectl -n $DATAVERSE_NS patch secret dataverse-secrets --type merge \
+kubectl -n $DATAVERSE_NS patch secret dataverse-rerun-secrets --type merge \
     -p "{\"stringData\":{\"web_htpasswd\":\"$WEB_USER:$(openssl passwd -apr1 "$WEB_PASS")\"}}"
 
-kubectl -n $DATAVERSE_NS rollout restart statefulset rerun-cloud dataverse-curation
+kubectl -n $DATAVERSE_NS rollout restart statefulset rerun-cloud
 ```
 
 改其他 key 同理,换掉 `stringData` 里的 key/值即可(比如补 `hf_token`、补/换部署级 AK/SK、
@@ -498,9 +419,9 @@ kubectl -n $DATAVERSE_NS rollout restart statefulset rerun-cloud dataverse-curat
 卸载:
 
 ```sh
-helm uninstall dataverse -n $DATAVERSE_NS
+helm uninstall dataverse-rerun -n $DATAVERSE_NS
 # kubectl 直建的 Secret 不归 helm 管,如需彻底清理:
-# kubectl -n $DATAVERSE_NS delete secret dataverse-secrets
+# kubectl -n $DATAVERSE_NS delete secret dataverse-rerun-secrets
 ```
 
 注意:

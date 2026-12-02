@@ -1,6 +1,6 @@
 # 验证手册
 
-前提:[02-deploy.md](02-deploy.md) 已走完,`RERUN_NS` 和 `GW_DOMAIN`(网关域名)已 export,手里有登录账号。
+前提:[02-deploy.md](02-deploy.md) 已走完(本文按 `web.basePath: /rerun` 的部署书写;挂在域名根路径的部署,把下文路径里的 `/rerun` 前缀去掉),`RERUN_NS` 和 `GW_DOMAIN`(网关域名)已 export,手里有登录账号。
 顺序:先做准备(第 1 节),再跑冒烟(第 2 节,约 15 分钟);冒烟全过说明环境健康,需要逐项验收时再做第 3 节;出问题查第 4 节。
 
 ## 1. 准备
@@ -8,13 +8,12 @@
 ### 1.1 测试数据
 
 上传一个 LeRobot 数据集(v2 或 v3)到部署 AK/SK 有权限的任一 TOS 桶下
-(桶和前缀随意,质检台与 viewer 都是运行时按 tos:// 路径直连):
+(桶和前缀随意,viewer 是运行时按 tos:// 路径直连):
 
 ```
 tos://<桶>/<前缀>/<数据集名>/
 ```
 
-同一个路径 viewer 直读、「质检」跳转质检台都用它。
 上传用 TOS 控制台或 tosutil 均可,保持数据集原目录结构。
 
 ### 1.2 Python 客户端(SDK)
@@ -22,14 +21,14 @@ tos://<桶>/<前缀>/<数据集名>/
 SDK 由**部署自己分发**:wheel 和 catalog server 出自同一次镜像构建,从部署装到的 SDK 永远与在跑的 server 版本一致。
 
 ```sh
-# 1) 浏览器打开 https://<网关域名>/downloads/sdk/(用登录账号),页面列出 wheel 文件名
+# 1) 浏览器打开 https://<网关域名>/rerun/downloads/sdk/(用登录账号),页面列出 wheel 文件名
 # 2) 装进你的 Python(≥3.10)环境:
-pip install "https://<用户名>:<密码>@<网关域名>/downloads/sdk/<wheel 文件名>"
+pip install "https://<用户名>:<密码>@<网关域名>/rerun/downloads/sdk/<wheel 文件名>"
 # 3) 跑训练直读(3.5)的 dataloader 用例还需:pip install torch
 ```
 
-说明:`/downloads/sdk/` 下提供四个平台的 wheel(Linux x86_64 / arm64、macOS Apple Silicon、Windows x64),按你的机器选对应那颗、把文件名填进 URL;升级部署后重装同一 URL 即拿到新版。
-viewer 已随 wheel 一起分发——装完 SDK 后 `rerun` 命令直接可用(见 3.7),无需单独下载。
+说明:`/rerun/downloads/sdk/` 下提供四个平台的 wheel(Linux x86_64 / arm64、macOS Apple Silicon、Windows x64),按你的机器选对应那颗、把文件名填进 URL;升级部署后重装同一 URL 即拿到新版。
+viewer 已随 wheel 一起分发——装完 SDK 后 `rerun` 命令直接可用(见 3.6),无需单独下载。
 Intel 芯片的 Mac 暂无预编译 wheel(苹果已停产该硬件),本地开发可源码构建(`pixi run py-build`,之后用 `pixi run uvpy <脚本.py>` 跑;代理做 TLS 中间人的网络先 `export SSL_CERT_FILE=<CA 证书包.pem>`)。
 
 ### 1.3 签测试 token
@@ -69,7 +68,7 @@ env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy -u ALL_PROXY -u al
 
 ```sh
 kubectl -n $RERUN_NS get pods
-# 预期:rerun-cloud-0 2/2 Running,dataverse-curation-0 1/1 Running
+# 预期:rerun-cloud-0 2/2 Running
 kubectl get apiginstance -n $RERUN_NS
 # 预期:PHASE=Running(偶发空列表是集群 API 抖动,重试)
 ```
@@ -77,20 +76,18 @@ kubectl get apiginstance -n $RERUN_NS
 **2.2 免认证健康端点**
 
 ```sh
-curl -s -o /dev/null -w '%{http_code}\n' https://$GW_DOMAIN/healthz   # 预期 200(web)
-curl -s https://$GW_DOMAIN/version                                     # 预期返回版本串(catalog,经网关)
+curl -s -o /dev/null -w '%{http_code}\n' https://$GW_DOMAIN/rerun/healthz   # 预期 200(web)
+curl -s https://$GW_DOMAIN/rerun/version                                     # 预期返回版本串(catalog,经网关和 web 容器转发)
 ```
 
-**2.3 web viewer 登录**:浏览器打开 `https://<网关域名>`,弹出登录框;错密码被拒,02-deploy 2.2 建的账号登录后看到 viewer 界面。
+**2.3 web viewer 登录**:浏览器打开 `https://<网关域名>/rerun/`,弹出登录框;错密码被拒,02-deploy 2.2 建的账号登录后看到 viewer 界面。
 点右上角的语言按钮(中文界面显示 **EN**,英文界面显示 **中**),界面语言即时切换;刷新页面后保持上次选择。
 
-**2.4 质检台通行**:同一浏览器打开 `https://<网关域名>/curation`,**不再弹登录框**,直接看到质检台页面。
+**2.4 打开数据集**:viewer 里输入 1.1 的 `tos://<桶>/<前缀>/<数据集名>/`,数据集加载,拖动时间轴,视频与曲线同步回放。
 
-**2.5 打开数据集**:viewer 里输入 1.1 的 `tos://<桶>/<前缀>/<数据集名>/`,数据集加载,拖动时间轴,视频与曲线同步回放。
+**2.5 缓存加速**:刷新页面重新打开同一数据集,加载时间明显短于首次(直接下载现成 rrd,跳过转换)。
 
-**2.6 缓存加速**:刷新页面重新打开同一数据集,加载时间明显短于首次(直接下载现成 rrd,跳过转换)。
-
-**2.7 catalog 连通**(云外直连网关域名;连不上再按 1.4 走 port-forward 并换 `rerun+http://127.0.0.1:51234`):
+**2.6 catalog 连通**(云外直连网关域名;连不上再按 1.4 走 port-forward 并换 `rerun+http://127.0.0.1:51234`):
 
 ```python
 import rerun as rr
@@ -99,7 +96,7 @@ client = rr.catalog.CatalogClient("rerun+https://<网关域名>:443", token="<�
 print([d.name for d in client.datasets()])  # 预期:正常返回(首次为空列表)
 ```
 
-**2.8 native 会话**:按 02-deploy 第 6 节开一个会话,`https://<会话域名>/vnc.html?autoconnect=true&resize=remote` 输会话密码后进入远程桌面,测完删除。
+**2.7 native 会话**:按 02-deploy 第 6 节开一个会话,`https://<会话域名>/vnc.html?autoconnect=true&resize=remote` 输会话密码后进入远程桌面,测完删除。
 
 ## 3. 功能验证
 
@@ -115,7 +112,7 @@ print([d.name for d in client.datasets()])  # 预期:正常返回(首次为空�
 ### 3.2 rrd 缓存
 
 - 首次打开数据集后,查看 rrd 缓存桶(`values` 里 `tos.rrdArtifactsUrl` 指向的位置)→ **出现新的 rrd 产物对象**。
-- 二次打开 → **明显加速**(冒烟 2.6 已覆盖,此处确认产物确实来自缓存桶)。
+- 二次打开 → **明显加速**(冒烟 2.5 已覆盖,此处确认产物确实来自缓存桶)。
 - 删掉该数据集的缓存产物再打开 → **退回首次的转换流程,完成后产物重新出现**(缓存只是加速,删了不丢数据)。
 - **离线预转换**(`rerun rrd-convert`):在装了 SDK、配好 `~/.rerun/config.json`(含 TOS 凭证与 `tos_rrd_artifacts_url` 缓存桶)的机器上,对一个**未打开过、缓存桶里没有产物**的数据集跑:
 
@@ -127,9 +124,9 @@ print([d.name for d in client.datasets()])  # 预期:正常返回(首次为空�
 
 ### 3.3 认证与账号
 
-- 无痕窗口直接开 `https://<域名>/` 与 `/curation` → **都弹登录框**;2.2 的账号**能登录两处**(共用一份账号表)。
-- 错误密码 → **401 再次弹框**;`/healthz` 无凭证 → **200**(探针豁免)。
-- catalog 三连,用 2.7 的脚本改造:
+- 无痕窗口直接开 `https://<域名>/rerun/` → **弹登录框**;02-deploy 2.2 建的账号**能登录**。
+- 错误密码 → **401 再次弹框**;`/rerun/healthz` 无凭证 → **200**(探针豁免)。
+- catalog 三连,用 2.6 的脚本改造:
   - 不带 token → **`PermissionError`(missing credentials)**;
   - 只读 token 执行注册(3.4 的脚本)→ **`PermissionError`**(错误信息带用户名);
   - 用没把当前地址签进 `--server-host` 的 token → **`PermissionError`(not allowed for host)**,SDK 直接拒发。
@@ -167,19 +164,7 @@ print(ds.schema())  # 能打印 schema = 注册成功
 - PyTorch dataloader(`RerunIterableDataset`)一路的直读分步验证见 [`docs/testing/dataloader-direct-read-test.md`](../testing/dataloader-direct-read-test.md)。
 - 办公网提醒:预签名 URL 指向 TOS 公网 endpoint,办公网读大文件会被限速到 ~100KB/s,能读通但慢;吞吐测试放云内跑。
 
-### 3.6 质检联动
-
-- viewer 里打开 1.1 上传的 TOS 数据集,点 **质检**(Diagnose)→ **跳到
-  `/curation?dataset=tos://…&region=…`,免登录,「数据集 TOS 路径」和
-  「数据集地区」已自动填好**(并出现一条"已按链接填好"的提示)。
-- 补上「输出 TOS 路径 + 地区 + 交付名」(输出可以指向 AK/SK 有权限的任意桶),
-  质检范围选「快速质检」、「只跑前 N 条」填 2,点开始 → 任务日志依次出现
-  `[tos] 下载 …`、质检各阶段进度、`[tos] 交付已上传`。
-- TOS 控制台查看 输出路径/<交付名>/<时间戳>/ → **交付物/报告在,且
-  `passed.json` 在其余对象之后出现**(完整性标志最后传的协议;质检功能本身
-  属质检台侧,这里只验证联动与直连数据面通畅)。
-
-### 3.7 native viewer
+### 3.6 native viewer
 
 - 云上会话:开一个会话打开超出浏览器内存的大数据集(web viewer 会提示改用 native 的那种)→ **能加载回放**;拉 TOS 走内网,速度应明显好于本地。
 - 本地 native viewer:**随 SDK 分发,不再单独下载**。按 1.2 装好 wheel(Linux 或 macOS)后,`rerun` 命令即可用 —
@@ -200,21 +185,16 @@ print(ds.schema())  # 能打印 schema = 注册成功
 | `no matches for kind "APIGInstance"` | 集群没装 APIG 组件,VKE 控制台 → 组件管理 → 安装 |
 | `kubectl get apiginstance` 返回空列表 | 集群 API 偶发抖动,重试确认,别据此断言实例不存在 |
 | catalog 容器起不来,日志是 `failed to read --token-secret-file` | Secret 里缺 `server_token_secret`(`catalog.tokenAuth.enabled=true` 时必须有)。补上这个 key 再 `kubectl rollout restart statefulset rerun-cloud`;这是有意的 fail-closed,不会退化成不校验 token |
-| 质检跑批开头就报「缺少 TOS 凭证」 | curation 容器没拿到 `TOS_ACCESS_KEY/TOS_SECRET_KEY`:确认 `secrets.existingSecret` 指的 Secret 里有 `tos_access_key/tos_secret_key` 两个 key |
-| 质检下载阶段报桶/前缀不存在或无权限 | 界面填的 tos:// 路径写错,或部署那对 AK/SK 对该桶没有权限(质检台能访问哪些桶完全由这对密钥决定) |
-| 质检报 `InvalidAccessKeyId`,界面同时提示密钥没有桶权限 | 先确认用的是不是 STS 临时凭证:是的话 Secret 里必须同时有 `tos_session_token`,且三者同一次签发、未过期;补上后 `kubectl rollout restart statefulset dataverse-curation`。这个报错不代表真的缺桶权限 |
 
 ### 4.2 浏览器侧
 
 | 症状 | 原因与处理 |
 |---|---|
-| 页面能开,`tos://` 数据集打不开;或缓存明明有却逐集重新转换 | 先看是不是 CORS:F12 → Network 筛 `tos-s3`,看到 "blocked by CORS policy" 说明自动配置没生效 — 查 catalog 日志里的 `auto-CORS failed`(常见:AK/SK 无桶管理权限、`catalog.autoCors.enabled=false`、网关缺 `/api` 路由),按 02-deploy 4.3 的手动后备处理;看到 403 才是 AK/SK 数据权限问题 |
+| 页面能开,`tos://` 数据集打不开;或缓存明明有却逐集重新转换 | 先看是不是 CORS:F12 → Network 筛 `tos-s3`,看到 "blocked by CORS policy" 说明自动配置没生效 — 查 catalog 日志里的 `auto-CORS failed`(常见:AK/SK 无桶管理权限、`catalog.autoCors.enabled=false`、网关缺 `/rerun` 路由),按 02-deploy 4.3 的手动后备处理;看到 403 才是 AK/SK 数据权限问题 |
 | 网关重建换域名后一律 "Failed to fetch",curl 却全通 | Chrome 把旧域名时代的 CORS 头连文件一起缓存了;DevTools → 右键刷新按钮 → 清空缓存并硬性重新加载(或换无痕窗口) |
 | 视频区域黑屏、曲线正常 | 浏览器 VideoDecoder 需要 HTTPS 安全上下文;必须走网关域名访问,http + 裸 IP 不行 |
 | curl 网关得到奇怪的 401/404/504 | 看响应头 `Server:`,不是 `istio-envoy` 就说明请求被中间的网络代理接管了,压根没到服务 |
 | 大数据集加载中页面崩溃 | wasm 内存上限(不足 4 GB);换 native viewer 会话 |
-| `/curation` 下静态资源/WS 全 404 | curator 镜像太旧,不支持子路径;换新镜像 |
-| `/curation` 全部 401,正确密码也进不去 | htpasswd 挂载坏了(鉴权 fail-closed 锁死);`kubectl -n $RERUN_NS logs dataverse-curation-0` 找 "没有可用账号" |
 
 ### 4.3 catalog / token
 
@@ -241,7 +221,6 @@ catalog 常规路径是网关域名(TLS),企业网络一般放行;若报 `transp
 kubectl -n $RERUN_NS logs rerun-cloud-0 -c web            # web 容器(启动时打印认证状态)
 kubectl -n $RERUN_NS exec rerun-cloud-0 -c web -- tail -20 /var/log/nginx/access.log   # 实际请求/状态码
 kubectl -n $RERUN_NS logs rerun-cloud-0 -c catalog        # catalog(验签失败有告警)
-kubectl -n $RERUN_NS logs dataverse-curation-0          # 质检台
 kubectl -n kube-system logs deploy/apig-controller --tail=50   # 网关控制器
 ```
 
@@ -249,7 +228,7 @@ kubectl -n kube-system logs deploy/apig-controller --tail=50   # 网关控制器
 
 ```sh
 kubectl -n $RERUN_NS port-forward svc/rerun-cloud-web 9091:80
-curl -i http://127.0.0.1:9091/healthz   # 应 200;/ 应 401(Basic auth)
+curl -i http://127.0.0.1:9091/healthz   # 应 200;/rerun/ 应 401(Basic auth)
 ```
 
 直连对、经网关错 → 问题在网关或网络路径;直连也错 → 问题在 pod 或配置。
