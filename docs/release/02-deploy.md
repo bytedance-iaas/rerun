@@ -35,7 +35,7 @@
 - 一个 rrd 缓存桶(viewer 写转换产物,可与数据桶同一个),建议建在部署所在的地域(下文 `tos.region`);
   建在别的地域也行,但要多配一行 `tos.rrdArtifactsRegion` 告诉系统它在哪;
   数据集桶没有任何地域要求,打开数据集时单独选;
-- (可选)rerun 镜像地址。chart 默认用 v2 的滚动 tag `v2_latest`,只有要固定某次构建时才需要。
+- rerun 镜像的仓库地址。
 
 **本机工具**:kubectl、helm(≥ 3.8)、openssl。
 
@@ -158,8 +158,7 @@ InvalidAccessKeyId(看着像权限问题,其实不是)。所有组件都支持�
 用别的路径就把后文命令里的 `-f` 参数跟着换掉:
 
 ```yaml
-# 完整镜像地址(必须带 tag)。可以整段省略:默认用 v2 的滚动 tag
-# ai-containers-cn-beijing.cr.volces.com/physicalai/rerun:v2_latest;要固定某次构建就写它的 tag。
+# 完整镜像地址(必须带 tag):chart 不跟踪镜像版本,tag 每次构建都不同,必须显式给。
 image:
   rerun: <仓库地址>/rerun:<tag>
 

@@ -17,10 +17,9 @@
 
 # The ReRun image — the same one dataverse-rerun runs, at the same field path so `-f` picks it up. Here it
 # runs in MODE=native: the native viewer on a virtual display, served to the browser over noVNC.
-# A full reference including the tag, e.g. <registry>/rerun:<tag>. Defaults to v2_latest, the moving
-# tag of the v2 release line — see dataverse-rerun's values for what that means for pullPolicy.
+# A full reference including the tag, e.g. <registry>/rerun:<tag>.
 image:
-  rerun: ai-containers-cn-beijing.cr.volces.com/physicalai/rerun:v2_latest
+  rerun: ""
   pullPolicy: IfNotPresent
 
 # The VNC session password: noVNC asks for it when connecting, so authentication happens at the VNC
