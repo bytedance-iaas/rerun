@@ -64,13 +64,13 @@ app.kubernetes.io/component: {{ .component }}
 {{/* ── Images ──────────────────────────────────────────────────────────────────────────────── */}}
 
 {{/*
-The ReRun image reference, as one full string. It defaults to the v2_latest tag, and an override
-must carry an explicit tag (or digest) — an untagged one silently means `latest`, which no build
-ever pushes, and would surface much later as a confusing ImagePullBackOff.
+The ReRun image reference, as one full string. The chart ships no default, and the reference must
+carry an explicit tag (or digest) — an untagged one silently means `latest`, which no build ever
+pushes, and would surface much later as a confusing ImagePullBackOff.
 */}}
 {{- define "dataverse-rerun.image" -}}
 {{- if not .Values.image.rerun }}
-{{- fail "image.rerun is required: the full rerun image reference, e.g. <registry>/rerun:<tag>." }}
+{{- fail "image.rerun is required: the full rerun image reference, e.g. <registry>/rerun:<tag>. The chart does not track the image version." }}
 {{- end }}
 {{- if not (splitList "/" .Values.image.rerun | last | contains ":") }}
 {{- fail (printf "image.rerun must include an explicit tag (got %q): an untagged reference means `latest`, which is never published." .Values.image.rerun) }}

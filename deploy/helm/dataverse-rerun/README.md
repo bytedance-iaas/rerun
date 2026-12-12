@@ -43,9 +43,9 @@ helm install dataverse-rerun deploy/helm/dataverse-rerun -n rerun \
   --set apig.existingId=<gateway instance id>
 ```
 
-In practice those flags live in a gitignored values file installed with `-f`. `image.rerun` is
-optional: it defaults to `v2_latest`, the moving tag of the v2 release line, and the flag above
-pins one build instead. The full step-by-step, including how to find the gateway id, is in
+In practice those flags live in a gitignored values file installed with `-f`. The image reference
+has no default the chart could guess, so a missing one fails at render time rather than deploying
+something broken. The full step-by-step, including how to find the gateway id, is in
 [`docs/release/02-deploy.md`](../../../docs/release/02-deploy.md).
 
 **Name the release `dataverse-rerun`.** Object names derive from it, and it is what the documentation,
@@ -88,7 +88,7 @@ for one network does not work on the other; the signature covers the host.
 
 | Value | Default | Notes |
 |---|---|---|
-| `image.rerun` | `ai-containers-cn-beijing.cr.volces.com/physicalai/rerun:v2_latest` | Moving tag of the v2 release line; set a full tagged reference to pin one build |
+| `image.rerun` | **required** | Full tagged reference; the chart tracks no image version |
 | `secrets.existingSecret` | **required** | One Secret for every credential; the chart renders no Secret of its own |
 | `tos.region` | `cn-beijing` | Both TOS endpoints are derived from it |
 | `web.basePath` | empty | URL base path of the whole ReRun site, e.g. `/rerun` — see [Sharing the domain](#sharing-the-domain-webbasepath) |
