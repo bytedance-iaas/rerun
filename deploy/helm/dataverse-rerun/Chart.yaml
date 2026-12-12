@@ -7,12 +7,12 @@ type: application
 
 # Chart version. Bump on every packaging change. Independent of the ReRun release below: the chart
 # can change without the application changing, and vice versa.
-version: 0.4.0
+version: 2.0.0
 
-# The ReRun release this chart targets. Not the image tag — the chart pins no image (image.rerun,
-# a full tagged reference, is required at install time), so this tracks the repository version
-# instead.
-appVersion: "0.36.0"
+# The ReRun release this chart targets. Not the image tag — image.rerun defaults to the moving
+# v2_latest tag rather than one build, so this tracks the repository version instead, with a
+# -bytedance suffix for this fork's build of it.
+appVersion: "0.36.0-bytedance"
 
 keywords:
   - rerun

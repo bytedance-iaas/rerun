@@ -1,10 +1,10 @@
 # Dataverse ReRun: the always-on cloud deployment of ReRun — the web viewer and the catalog server,
 # one pod with two containers — plus the APIG gateway and the path-routed Ingresses in front of it.
 #
-# Nothing here is tuned for one cluster: no image, no gateway and no credentials are baked in.
-# A real install supplies three things — the image reference, the Secret name, and how to get a
-# gateway (adopt one with apig.existingId, or provision one with apig.create=true).
-# Everything else has a default that works.
+# Nothing here is tuned for one cluster: no gateway and no credentials are baked in.
+# A real install supplies two things — the Secret name, and how to get a gateway (adopt one with
+# apig.existingId, or provision one with apig.create=true).
+# Everything else has a default that works, the image included.
 #
 # ⚠️ Keep credentials out of this file. Create the Secrets with kubectl and reference them by name
 #    (secrets.existingSecret), and put the rest of your deployment's
@@ -17,14 +17,15 @@
 # named `rerun-cloud`.
 
 # The image, as a full reference including the tag (e.g. <registry>/rerun:<tag>).
-# REQUIRED, and deliberately empty: the chart does not track the image. Builds are tagged per
-# commit and there is no `latest`, so hardcoding a reference here would mean republishing the
-# chart for every build — the chart version and the image version are not the same thing.
+# Defaults to v2_latest, the moving tag of the v2 release line, so a new build needs no chart
+# release. Set a per-commit tag instead to pin one exact build.
+# ⚠️ With a moving tag, IfNotPresent keeps whatever v2_latest a node pulled first: set
+#    pullPolicy: Always to pick up new builds when pods restart.
 # ⚠️ Verify a tag exists before deploying: a tag that was never built gives ImagePullBackOff.
 image:
   # The ReRun image. One image serves both containers — MODE=web is the nginx + wasm viewer,
   # MODE=server is the catalog server — so there is a single reference for both.
-  rerun: ""
+  rerun: ai-containers-cn-beijing.cr.volces.com/physicalai/rerun:v2_latest
   pullPolicy: IfNotPresent
 
 # Where the data lives. Everything the viewer and the catalog read or write is a

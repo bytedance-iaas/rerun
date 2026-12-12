@@ -10,8 +10,8 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 
 {{/*
-The image reference. The chart ships no default tag, so catch it here: an empty tag would otherwise
-render as "repo:" and surface much later as a confusing ImagePullBackOff.
+The image reference. It defaults to the v2_latest tag; an override is checked here, since an empty
+tag would otherwise render as "repo:" and surface much later as a confusing ImagePullBackOff.
 */}}
 {{- define "rerun-native-session.image" -}}
 {{- if not .Values.image.rerun }}
