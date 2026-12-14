@@ -11,23 +11,23 @@ nginx serves the viewer under it and forwards the catalog's plain-HTTP endpoints
 domain root and every other path stay free for whatever else shares the host. Empty keeps the
 original layout (viewer at /, the catalog's HTTP paths routed to it directly).
 */}}
-{{- include "dataverse-rerun.apig.validate" . -}}
+{{- include "rerun.apig.validate" . -}}
 {{- if .Values.apig.enabled }}
-{{- $basePath := include "dataverse-rerun.web.basePath" . }}
+{{- $basePath := include "rerun.web.basePath" . }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ include "dataverse-rerun.fullname" . }}-web
+  name: {{ include "rerun.fullname" . }}-web
   labels:
-    {{- include "dataverse-rerun.labels" . | nindent 4 }}
-  {{- with (include "dataverse-rerun.apig.annotations" . | trim) }}
+    {{- include "rerun.labels" . | nindent 4 }}
+  {{- with (include "rerun.apig.annotations" . | trim) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
 spec:
-  ingressClassName: {{ include "dataverse-rerun.apig.ingressClassName" . }}
+  ingressClassName: {{ include "rerun.apig.ingressClassName" . }}
   rules:
-    - host: {{ include "dataverse-rerun.apig.host" . | quote }}
+    - host: {{ include "rerun.apig.host" . | quote }}
       http:
         paths:
           {{- if $basePath }}
@@ -37,7 +37,7 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: {{ include "dataverse-rerun.rerunName" . }}-web
+                name: {{ include "rerun.rerunName" . }}-web
                 port:
                   number: 80
           {{- else }}
@@ -49,21 +49,21 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: {{ include "dataverse-rerun.rerunName" . }}-headless
+                name: {{ include "rerun.rerunName" . }}-headless
                 port:
                   number: 51234
           - path: /catalog
             pathType: Prefix
             backend:
               service:
-                name: {{ include "dataverse-rerun.rerunName" . }}-headless
+                name: {{ include "rerun.rerunName" . }}-headless
                 port:
                   number: 51234
           - path: /version
             pathType: Prefix
             backend:
               service:
-                name: {{ include "dataverse-rerun.rerunName" . }}-headless
+                name: {{ include "rerun.rerunName" . }}-headless
                 port:
                   number: 51234
           {{- end }}
@@ -73,7 +73,7 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: {{ include "dataverse-rerun.rerunName" . }}-web
+                name: {{ include "rerun.rerunName" . }}-web
                 port:
                   number: 80
           {{- end }}
@@ -86,11 +86,11 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ include "dataverse-rerun.fullname" . }}-catalog-grpc
+  name: {{ include "rerun.fullname" . }}-catalog-grpc
   labels:
-    {{- include "dataverse-rerun.labels" . | nindent 4 }}
+    {{- include "rerun.labels" . | nindent 4 }}
   annotations:
-    {{- with (include "dataverse-rerun.apig.annotations" . | trim) }}
+    {{- with (include "rerun.apig.annotations" . | trim) }}
     {{- . | nindent 4 }}
     {{- end }}
     # Make the gateway forward to the upstream as gRPC (HTTP/2). APIG decides the protocol mainly
@@ -104,16 +104,16 @@ metadata:
     nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
 spec:
-  ingressClassName: {{ include "dataverse-rerun.apig.ingressClassName" . }}
+  ingressClassName: {{ include "rerun.apig.ingressClassName" . }}
   rules:
-    - host: {{ include "dataverse-rerun.apig.host" . | quote }}
+    - host: {{ include "rerun.apig.host" . | quote }}
       http:
         paths:
           - path: /rerun.cloud.v1alpha1.RerunCloudService
             pathType: Prefix
             backend:
               service:
-                name: {{ include "dataverse-rerun.rerunName" . }}-headless
+                name: {{ include "rerun.rerunName" . }}-headless
                 # Reference by NUMBER, not name: the APIG controller's CreateUpstream API requires a
                 # numeric K8SService.Port (a named port fails with
                 # MissingParameter.UpstreamSpec.K8SService.Port). 51235 is the `grpc` Service port

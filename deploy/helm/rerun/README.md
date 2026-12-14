@@ -1,4 +1,4 @@
-# Dataverse ReRun chart
+# ReRun chart
 
 Helm packaging of the always-on ReRun cloud deployment, plus its public entry point:
 
@@ -37,7 +37,7 @@ deployment pair, so leave it out only when those can wait.
 Then install, naming that Secret rather than its contents:
 
 ```bash
-helm install dataverse-rerun deploy/helm/dataverse-rerun -n rerun \
+helm install dataverse-rerun deploy/helm/rerun -n rerun \
   --set image.rerun=<registry>/rerun:<tag> \
   --set secrets.existingSecret=dataverse-rerun-secrets \
   --set apig.existingId=<gateway instance id>
@@ -228,7 +228,7 @@ version or later). An older image keeps serving at `/`, which the `/rerun` route
 
 ## Upgrades and configuration changes
 
-`helm upgrade dataverse-rerun deploy/helm/dataverse-rerun -n rerun -f …` is all it takes.
+`helm upgrade dataverse-rerun deploy/helm/rerun -n rerun -f …` is all it takes.
 
 **Rotated credentials do not roll anything.** The chart cannot see inside a Secret it did not
 create, so editing one changes nothing until the pods restart:
@@ -259,12 +259,17 @@ region-wide gateway wildcard).
 
 **Selector labels are immutable.** Changing them means deleting and recreating the StatefulSet.
 
-## Migrating from the `dataverse` chart
+## Migrating from an earlier chart name
 
-Up to 0.3.0 this chart was called `dataverse` and bundled the curation console (and an optional
-vLLM for it). The console is a product of its own now, deployed separately; this chart is ReRun
-alone. The selector labels carry the chart name and are immutable, so an existing `dataverse`
-release cannot be upgraded in place — uninstall it and install `dataverse-rerun`:
+This chart has been renamed twice. Up to 0.3.0 it was called `dataverse` and bundled the curation
+console (and an optional vLLM for it); the console is a product of its own now, deployed
+separately, and this chart is ReRun alone. Through 0.4.0 it was then called `dataverse-rerun`,
+which only ever named the chart — the release this deployment installs is still called
+`dataverse-rerun`, so object names and the catalog's disk do not move.
+
+The selector labels carry the chart name and are immutable, so a release installed from either
+earlier name cannot be upgraded in place — uninstall it and install again. Coming from
+`dataverse-rerun`, only steps 3 and 4 apply; coming from `dataverse`, all of them do:
 
 1. Make sure the console runs from its own deployment. ⚠️ `helm uninstall` removes every object
    the old release rendered — by kind and name, without checking who uses it today. If the
@@ -279,8 +284,8 @@ release cannot be upgraded in place — uninstall it and install `dataverse-reru
 2. Remove from the values file what this chart no longer reads: `image.curator`, `curator.*`,
    `vllm.*` and `web.daftUrl`. (Left in, they are ignored.) The Secret is yours and stays as it is
    — `curator_master_key` and `ark_api_key` are simply no longer read.
-3. `helm uninstall dataverse -n <namespace>`. The catalog's disk `server-data-rerun-cloud-0`
-   stays. A gateway the old release provisioned (`apig.create=true`) goes with it unless
+3. `helm uninstall <old release> -n <namespace>` — `dataverse`, or the `dataverse-rerun` a
+   0.4.0 chart installed. The catalog's disk `server-data-rerun-cloud-0` stays. A gateway the old release provisioned (`apig.create=true`) goes with it unless
    `apig.retainOnDelete=true` was already part of that release.
 4. `helm install dataverse-rerun … -f <values>`. The ReRun workload is named `rerun-cloud`
    whatever the release is called, so it binds the same disk again. To keep the public domain,

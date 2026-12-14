@@ -1,5 +1,5 @@
 apiVersion: v2
-name: dataverse-rerun
+name: rerun
 description: >-
   The always-on ReRun cloud deployment on VKE: the web viewer and the catalog
   server, plus the APIG gateway and the HTTP/gRPC routes in front of them.

@@ -3,11 +3,11 @@
 #
 #   bash deploy/publish_charts.sh                    # package, log in, push both charts
 #   DRY_RUN=1 bash deploy/publish_charts.sh          # package + lint only, no login, no push
-#   CHARTS="dataverse-rerun" bash deploy/publish_charts.sh # restrict to one chart
+#   CHARTS="rerun" bash deploy/publish_charts.sh # restrict to one chart
 #
 # The repo ships two charts, both under deploy/helm:
-#   dataverse-rerun       the always-on cloud deployment: ReRun (web viewer +
-#                         catalog server) plus its APIG gateway
+#   rerun                  the always-on cloud deployment: ReRun (web viewer +
+#                          catalog server) plus its APIG gateway
 #   rerun-native-session   the on-demand native-viewer session (one release per user)
 #
 # Everything deployment-specific comes from the environment, so this file holds no
@@ -60,7 +60,7 @@ fi
 # from the deploy-time values file, never from here.
 lint_args_for() {
   case "$1" in
-    dataverse-rerun)
+    rerun)
       echo "--set image.rerun=ci-lint/rerun:ci-lint" \
            "--set apig.existingId=ci-lint --set apig.ingressClassName=ci-lint" \
            "--set secrets.existingSecret=ci-lint"
@@ -138,7 +138,7 @@ for chart in "${charts[@]}"; do
   # already-published check below would miss and the push would overwrite. The archive's
   # top-level directory is the chart name, and the file is <name>-<version>.tgz; with the name
   # known, the version is unambiguous even with a prerelease tag (split on dashes alone,
-  # dataverse-rerun-0.5.0-rc.1.tgz could as well be dataverse-rerun-0.5.0 at version rc.1).
+  # rerun-native-session-0.5.0-rc.1.tgz could as well be rerun-native-session-0.5.0 at rc.1).
   entries="$(tar -tzf "${package}")"
   cname="${entries%%/*}"
   cfile="${package##*/}"
