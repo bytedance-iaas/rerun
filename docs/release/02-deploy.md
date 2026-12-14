@@ -1,7 +1,7 @@
 # 部署指南
 
 本文把整套 Rerun 云服务部署到一个火山引擎 VKE 集群,使用 Helm chart(`deploy/helm/`)。
-常驻服务是 `dataverse-rerun` chart —— 打包 **ReRun**(web viewer + catalog server)及其 APIG 网关入口;
+常驻服务是 `rerun` chart —— 打包 **ReRun**(web viewer + catalog server)及其 APIG 网关入口;
 按需的 native viewer 会话是另一个 chart `rerun-native-session`(第 6 节)。
 全程约 30 分钟,其中等云资源(CLB、网关)就绪约 10 分钟。
 
@@ -103,7 +103,7 @@ echo "$SERVER_TOKEN_SECRET"   # 抄走存好,后面不会再打印
 # - 访问 HF 私有数据集才需要再加 --from-literal=hf_token=<token>。
 # 注意这里【没有】AK/SK —— 这是缺省形态:viewer 用户各自带自己的凭证。
 # 要配部署级默认凭证见下面"可选:部署级 AK/SK"。
-kubectl -n $DATAVERSE_NS create secret generic dataverse-rerun-secrets \
+kubectl -n $DATAVERSE_NS create secret generic rerun-secrets \
     --from-literal=server_token_secret="$SERVER_TOKEN_SECRET" \
     --from-literal=web_htpasswd="$WEB_USER:$(openssl passwd -apr1 "$WEB_PASS")"
 ```
@@ -125,7 +125,7 @@ kubectl -n $DATAVERSE_NS create secret generic dataverse-rerun-secrets \
 ```sh
 export TOS_ACCESS_KEY="##############"
 export TOS_SECRET_KEY="##############"
-kubectl -n $DATAVERSE_NS patch secret dataverse-rerun-secrets --type merge \
+kubectl -n $DATAVERSE_NS patch secret rerun-secrets --type merge \
     -p "{\"stringData\":{\"tos_access_key\":\"$TOS_ACCESS_KEY\",\"tos_secret_key\":\"$TOS_SECRET_KEY\"}}"
 # 已在运行的部署补配后要滚动重启才生效(第 7 节)。
 ```
@@ -195,7 +195,7 @@ tos:
   # rrdArtifactsRegion: <缓存桶所在地域,如 cn-beijing;与部署同地域则不用填>
 
 secrets:
-  existingSecret: dataverse-rerun-secrets       # = 2.2 建的那个 Secret
+  existingSecret: rerun-secrets       # = 2.2 建的那个 Secret
 
 web:
   # ReRun 的网页部分整体挂在这个路径下(本文档的标准写法,后文路径都以它为准)。
@@ -211,7 +211,7 @@ chart 不接受明文密钥输入,也不会自己渲染 Secret:helm 的 release 
 集群里还没有 APIG 网关、或就是要一个独立网关,改用新建方式,见 **2.4**。
 
 区域不是 cn-beijing(改 `tos.region` 一处;rrd 缓存桶若不在该地域,再配上 `tos.rrdArtifactsRegion`)、或要用其他开关(presign 走内网等),
-参数全集和默认值见 [`deploy/helm/dataverse-rerun/values.yaml`](../../deploy/helm/dataverse-rerun/values.yaml) 的注释。
+参数全集和默认值见 [`deploy/helm/rerun/values.yaml`](../../deploy/helm/rerun/values.yaml) 的注释。
 
 **关于 `web.basePath: /rerun`**:viewer 在 `https://<域名>/rerun/`(只输到 `/rerun` 也会自动跳过去),SDK 下载在 `/rerun/downloads/sdk/`,用户指南网页版在 `/rerun/docs/`。
 
@@ -240,7 +240,7 @@ chart 不接受明文密钥输入,也不会自己渲染 Secret:helm 的 release 
 namespace 和密钥都已在 2.2 就位,安装就一条命令:
 
 ```sh
-helm install dataverse-rerun deploy/helm/dataverse-rerun \
+helm install rerun deploy/helm/rerun \
     -n $DATAVERSE_NS \
     -f deploy/secrets/values-prod.yaml
 ```
@@ -261,7 +261,7 @@ kubectl get apiginstance -n $DATAVERSE_NS
 ### 4.2 查网关域名
 
 自动分配的 `*.volceapi.com` 域名只能在 APIG 控制台看,kubectl 查不到:
-[console.volcengine.com/veapig](https://console.volcengine.com/veapig) → 服务列表,找 host 为 `dataverse-rerun-web.apig.internal` 的行(即 `<release 名>-web.apig.internal`),对应的域名就是整套服务的**唯一公网入口**:
+[console.volcengine.com/veapig](https://console.volcengine.com/veapig) → 服务列表,找 host 为 `rerun-web.apig.internal` 的行(即 `<release 名>-web.apig.internal`),对应的域名就是整套服务的**唯一公网入口**:
 web viewer(`/rerun/`)、catalog 的 gRPC(网关按路径分流到 51234,客户端连 `rerun+https://<域名>:443`)、SDK 下载(`/rerun/downloads/`)全在这一个域名上。
 查到后存进环境变量,后文引用:
 
@@ -341,13 +341,13 @@ rerun server generate-token --secret "$SERVER_TOKEN_SECRET" \
 - 用法:云外 `CatalogClient("rerun+https://$GW_DOMAIN:443", token=<token>)`,云内 `CatalogClient("rerun+http://rerun-cloud-headless.<ns>.svc.cluster.local:51234", token=<token>)`。
 
 密钥丢了怎么办:换一串新的(`openssl rand -base64 32`),按第 7 节 `kubectl patch` 进 Secret 并重启 —— 已签发的 token 全部作废,需要重签。
-集群里那份也可以当成一份持久化副本捞回来(`kubectl get secret dataverse-rerun-secrets -o jsonpath='{.data.server_token_secret}' | base64 -d`),但那是你自己的管理选择,产品不依赖它。
+集群里那份也可以当成一份持久化副本捞回来(`kubectl get secret rerun-secrets -o jsonpath='{.data.server_token_secret}' | base64 -d`),但那是你自己的管理选择,产品不依赖它。
 
 安全边界说明:能读该 namespace Secret 或能 exec 进 pod 的人同样拿得到签名密钥 — 这一层靠收紧 namespace 的 RBAC(最小授权)兜底;0400 文件挡的是密钥被 pod 内非属主进程误读和被顺手带出。
 
 ## 6. 云上 native viewer 会话(按需)
 
-前提:第 3 节的 dataverse-rerun 已装好(会话复用它的凭证和网关)。
+前提:第 3 节的 rerun 已装好(会话复用它的凭证和网关)。
 
 ```sh
 # 会话密码只能来自 Secret,chart 不接受明文输入(理由同 2.2:values 会原样进 release 记录)。
@@ -383,22 +383,23 @@ kubectl -n $DATAVERSE_NS port-forward pod/rerun-native-qian 9092:8080
 升级(改了 values 之后执行):
 
 ```sh
-helm upgrade dataverse-rerun deploy/helm/dataverse-rerun -n $DATAVERSE_NS \
+helm upgrade rerun deploy/helm/rerun -n $DATAVERSE_NS \
     -f deploy/secrets/values-prod.yaml
 ```
 
-**从旧的 `dataverse` chart 迁移(一次性)**:chart 改名为 `dataverse-rerun` 后不再包含质检台,而 chart 名写在 StatefulSet 不可变的选择器标签里,所以旧 release 不能原地 `helm upgrade`,要先卸载再安装:
+**从旧名字迁移(一次性)**:chart 和它装出来的 release 现在都叫 `rerun`;旧名字是 `dataverse`(0.3.0 之前,那会儿还带着质检台)和 `dataverse-rerun`(0.4.0 之前)。chart 名写在 StatefulSet 不可变的选择器标签(`app.kubernetes.io/name`)里,所以 chart 一改名,旧 release 就不能原地 `helm upgrade`,要先卸载再安装:
 
 ```sh
-helm uninstall dataverse -n $DATAVERSE_NS
-helm install dataverse-rerun deploy/helm/dataverse-rerun -n $DATAVERSE_NS \
+helm uninstall <旧 release 名> -n $DATAVERSE_NS      # dataverse 或 dataverse-rerun
+helm install rerun deploy/helm/rerun -n $DATAVERSE_NS \
     -f deploy/secrets/values-prod.yaml
 ```
 
-- catalog 的数据盘(PVC `server-data-rerun-cloud-0`)卸载时保留,新 release 自动接回,注册记录不丢;
+- catalog 的数据盘(PVC `server-data-rerun-cloud-0`)卸载时保留,新 release 自动接回,注册记录不丢。StatefulSet 和两块盘都叫 `rerun-cloud…`,是固定名,不跟着 release 名走;
+- **release 名也变了**,所以从它派生的对象跟着改名:web 的 Ingress、catalog 的 gRPC Service,以及 `apig.create=true` 时的 `APIGInstance`(`<旧 release>-web` → `rerun-web`,其余同理);
 - values 文件里删掉旧的 `image.curator`、`curator.*`、`vllm.*`、`web.daftUrl`;
-- 想保住原来的公网域名,在 values 的 `apig` 段显式写 `host: dataverse-web.apig.internal`(旧 chart 的默认 host),`secrets.existingSecret` 继续指向原来的 Secret 名;
-- 卸载到安装之间服务不可用;完整说明见 chart README 的 "Migrating from the `dataverse` chart" 一节。
+- **想保住原来的公网域名**,在 values 的 `apig` 段显式写旧的 host(`dataverse-rerun-web.apig.internal`,0.3.0 那版 chart 是 `dataverse-web.apig.internal`):每个 host 各自对应一个托管域名,host 一变域名就变。`secrets.existingSecret` 继续指向原来的 Secret 名;
+- 卸载到安装之间服务不可用;完整说明见 chart README 的 "Migrating from an earlier name" 一节。
 
 改密钥(密钥在集群 Secret 里,不归 helm 管;chart 看不到内容,改完必须手动重启生效)。
 用 `kubectl patch` 只改要改的 key,**其他 key 原样保留** —— 千万不要重跑 2.2 的 create 命令覆盖写:整个部署的密钥都在这一个 Secret 里,覆盖写会把没列出的 key(尤其 `server_token_secret`)一并抹掉,catalog 认证会当场失效、所有已发 token 作废。
@@ -407,7 +408,7 @@ helm install dataverse-rerun deploy/helm/dataverse-rerun -n $DATAVERSE_NS \
 ```sh
 export WEB_USER="##############"
 export WEB_PASS="##############"
-kubectl -n $DATAVERSE_NS patch secret dataverse-rerun-secrets --type merge \
+kubectl -n $DATAVERSE_NS patch secret rerun-secrets --type merge \
     -p "{\"stringData\":{\"web_htpasswd\":\"$WEB_USER:$(openssl passwd -apr1 "$WEB_PASS")\"}}"
 
 kubectl -n $DATAVERSE_NS rollout restart statefulset rerun-cloud
@@ -419,9 +420,9 @@ kubectl -n $DATAVERSE_NS rollout restart statefulset rerun-cloud
 卸载:
 
 ```sh
-helm uninstall dataverse-rerun -n $DATAVERSE_NS
+helm uninstall rerun -n $DATAVERSE_NS
 # kubectl 直建的 Secret 不归 helm 管,如需彻底清理:
-# kubectl -n $DATAVERSE_NS delete secret dataverse-rerun-secrets
+# kubectl -n $DATAVERSE_NS delete secret rerun-secrets
 ```
 
 注意:

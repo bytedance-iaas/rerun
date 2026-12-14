@@ -14,7 +14,7 @@ v2 在 [v1](release-notes-v1.zh.md) 的基础上扩充了可直接打开的数�
 
 - **viewer**:数据集行上的「质检」(Diagnose)按钮和欢迎页的「数据质检」卡片已移除。
 - **从质检台「可视化」打开数据集**:不再支持由质检台代为签名读取。带 `curator_dataset=…` 参数的旧链接仍能打开,但改用部署或用户自己的火山凭证读取。
-- **部署**:Helm chart 改名为 `dataverse-rerun`,只部署 ReRun(web viewer + catalog server)及其网关入口;质检台、内置 vLLM 后端和 `/curation` 路由都已从 chart 中移除。
+- **部署**:Helm chart 改名为 `rerun`,只部署 ReRun(web viewer + catalog server)及其网关入口;质检台、内置 vLLM 后端和 `/curation` 路由都已从 chart 中移除。
 - **升级方式**:旧的 `dataverse` release 不能原地 `helm upgrade`,需要先卸载再安装,catalog 的数据盘会保留并自动接回。步骤见 [02-deploy.md](02-deploy.md) 第 7 节。
 
 ## 新增特性
