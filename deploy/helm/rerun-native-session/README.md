@@ -9,8 +9,8 @@ it for the recordings the web viewer struggles with: multi-gigabyte files, where
 to leave the cloud.
 
 Prerequisite: the [`rerun`](../rerun/) chart is deployed **in the same namespace**. This
-chart creates no Secret and no gateway — it reuses dataverse-rerun's credentials Secret and hangs its
-Ingress off dataverse-rerun's APIG gateway.
+chart creates no Secret and no gateway — it reuses rerun's credentials Secret and hangs its
+Ingress off rerun's APIG gateway.
 
 ## Install
 
@@ -36,18 +36,18 @@ no password would be an open remote desktop, and `ingress.enabled` defaults to t
 To stay off the public internet entirely, `--set ingress.enabled=false` and use the port-forward
 command the NOTES print after installing.
 
-## What carries over from dataverse-rerun
+## What carries over from rerun
 
-| Value | Comes from | If that release is not named `dataverse-rerun` |
+| Value | Comes from | If that release is not named `rerun` |
 |---|---|---|
-| `image.rerun` | the same field in dataverse-rerun's values | — |
+| `image.rerun` | the same field in rerun's values | — |
 | `tos.region`, `tos.rrdArtifactsUrl`, `catalog.hfEndpoint` | the same fields | — |
-| `secrets.existingSecret` | dataverse-rerun's credentials Secret | set it to the actual Secret name |
-| `ingress.className` | the class dataverse-rerun's gateway declares | dataverse-rerun's install notes print it (`class …`); with `apig.create=true` it is `<release>-apig` |
+| `secrets.existingSecret` | rerun's credentials Secret | set it to the actual Secret name |
+| `ingress.className` | the class rerun's gateway declares | rerun's install notes print it (`class …`); with `apig.create=true` it is `<release>-apig` |
 
 Fields the rerun chart has and this one does not use (`apig.*`, `catalog.storage` and the rest) are simply ignored, which is what makes sharing one values file work.
 
-Like dataverse-rerun, the TOS endpoint is derived from `tos.region`
+Like rerun, the TOS endpoint is derived from `tos.region`
 (`https://tos-s3-<region>.ivolces.com`, the internal one — the session runs inside the cloud).
 `tos.endpointInternal` overrides it for a cluster with no internal route to TOS.
 

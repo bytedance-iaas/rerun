@@ -1,7 +1,7 @@
 {{/*
-Resource-name prefix. The release name as-is when it already contains the chart name — a release
-called `rerun`, and also the `dataverse-rerun` this deployment uses — otherwise <release>-rerun, so
-two installs in one namespace never collide.
+Resource-name prefix. The release name as-is when it already contains the chart name (the release
+this deployment installs is simply `rerun`), otherwise <release>-rerun — so two installs in one
+namespace never collide.
 */}}
 {{- define "rerun.fullname" -}}
 {{- if contains .Chart.Name .Release.Name -}}
@@ -146,7 +146,7 @@ read them back.
 */}}
 {{- define "rerun.viewerSecretName" -}}
 {{- if not .Values.secrets.existingSecret }}
-{{- fail "secrets.existingSecret is required: the name of a Secret in this namespace carrying the deployment credentials — tos_access_key/tos_secret_key (optional: without them the viewer prompts each user per session), server_token_secret (when catalog.tokenAuth.enabled) and web_htpasswd (when web.basicAuth.enabled).\n  kubectl -n <namespace> create secret generic dataverse-rerun-secrets --from-literal=server_token_secret=\"$(openssl rand -base64 32)\" --from-literal=web_htpasswd='<user>:<hash>'   (add --from-literal=tos_access_key/tos_secret_key only for deployment-wide default credentials)\nThe chart deliberately cannot build it from values: Helm stores values verbatim in the release history, where anyone who can run `helm get values` could read the credentials back." }}
+{{- fail "secrets.existingSecret is required: the name of a Secret in this namespace carrying the deployment credentials — tos_access_key/tos_secret_key (optional: without them the viewer prompts each user per session), server_token_secret (when catalog.tokenAuth.enabled) and web_htpasswd (when web.basicAuth.enabled).\n  kubectl -n <namespace> create secret generic rerun-secrets --from-literal=server_token_secret=\"$(openssl rand -base64 32)\" --from-literal=web_htpasswd='<user>:<hash>'   (add --from-literal=tos_access_key/tos_secret_key only for deployment-wide default credentials)\nThe chart deliberately cannot build it from values: Helm stores values verbatim in the release history, where anyone who can run `helm get values` could read the credentials back." }}
 {{- end }}
 {{- .Values.secrets.existingSecret -}}
 {{- end -}}
