@@ -1,7 +1,7 @@
 # 部署指南
 
 本文把整套 Rerun 云服务部署到一个火山引擎 VKE 集群,使用 Helm chart(`deploy/helm/`)。
-常驻服务是 `dataverse-rerun` chart —— 打包 **ReRun**(web viewer + catalog server)及其 APIG 网关入口;
+常驻服务是 `rerun` chart —— 打包 **ReRun**(web viewer + catalog server)及其 APIG 网关入口;
 按需的 native viewer 会话是另一个 chart `rerun-native-session`(第 6 节)。
 全程约 30 分钟,其中等云资源(CLB、网关)就绪约 10 分钟。
 
@@ -211,7 +211,7 @@ chart 不接受明文密钥输入,也不会自己渲染 Secret:helm 的 release 
 集群里还没有 APIG 网关、或就是要一个独立网关,改用新建方式,见 **2.4**。
 
 区域不是 cn-beijing(改 `tos.region` 一处;rrd 缓存桶若不在该地域,再配上 `tos.rrdArtifactsRegion`)、或要用其他开关(presign 走内网等),
-参数全集和默认值见 [`deploy/helm/dataverse-rerun/values.yaml`](../../deploy/helm/dataverse-rerun/values.yaml) 的注释。
+参数全集和默认值见 [`deploy/helm/rerun/values.yaml`](../../deploy/helm/rerun/values.yaml) 的注释。
 
 **关于 `web.basePath: /rerun`**:viewer 在 `https://<域名>/rerun/`(只输到 `/rerun` 也会自动跳过去),SDK 下载在 `/rerun/downloads/sdk/`,用户指南网页版在 `/rerun/docs/`。
 
@@ -240,7 +240,7 @@ chart 不接受明文密钥输入,也不会自己渲染 Secret:helm 的 release 
 namespace 和密钥都已在 2.2 就位,安装就一条命令:
 
 ```sh
-helm install dataverse-rerun deploy/helm/dataverse-rerun \
+helm install dataverse-rerun deploy/helm/rerun \
     -n $DATAVERSE_NS \
     -f deploy/secrets/values-prod.yaml
 ```
@@ -383,15 +383,15 @@ kubectl -n $DATAVERSE_NS port-forward pod/rerun-native-qian 9092:8080
 升级(改了 values 之后执行):
 
 ```sh
-helm upgrade dataverse-rerun deploy/helm/dataverse-rerun -n $DATAVERSE_NS \
+helm upgrade dataverse-rerun deploy/helm/rerun -n $DATAVERSE_NS \
     -f deploy/secrets/values-prod.yaml
 ```
 
-**从旧的 `dataverse` chart 迁移(一次性)**:chart 改名为 `dataverse-rerun` 后不再包含质检台,而 chart 名写在 StatefulSet 不可变的选择器标签里,所以旧 release 不能原地 `helm upgrade`,要先卸载再安装:
+**从旧 chart 迁移(一次性)**:chart 名写在 StatefulSet 不可变的选择器标签(`app.kubernetes.io/name`)里,所以 chart 一改名,旧 release 就不能原地 `helm upgrade`,要先卸载再安装。这条对两次改名都成立:`dataverse` → `dataverse-rerun`(同时去掉了质检台),以及 `dataverse-rerun` → `rerun`。release 名不变,仍然叫 `dataverse-rerun`,所以对象名和数据盘都不动:
 
 ```sh
-helm uninstall dataverse -n $DATAVERSE_NS
-helm install dataverse-rerun deploy/helm/dataverse-rerun -n $DATAVERSE_NS \
+helm uninstall <旧 release 名> -n $DATAVERSE_NS      # dataverse,或装了中间那版 chart 的 dataverse-rerun
+helm install dataverse-rerun deploy/helm/rerun -n $DATAVERSE_NS \
     -f deploy/secrets/values-prod.yaml
 ```
 

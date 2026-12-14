@@ -7,7 +7,7 @@
 #
 # Objects are named rerun-native-<release name> — lowercase letters, digits and dashes.
 #
-# The field layout is deliberately a SUBSET of the dataverse-rerun chart's: point -f at the same values
+# The field layout is deliberately a SUBSET of the rerun chart's: point -f at the same values
 # file and the image, the region and the credentials Secret carry over untouched, while the fields
 # this chart has no use for (apig.*, catalog.storage, …) are simply ignored. The session password
 # Secret is the one thing supplied separately.
@@ -27,7 +27,7 @@ image:
 # internet, which is what ingress.enabled=true does.
 #
 # REQUIRED, and it comes from a Secret you create. The chart takes no plaintext password, for the
-# same reason the dataverse-rerun chart takes no credentials: Helm stores values verbatim in the release
+# same reason the rerun chart takes no credentials: Helm stores values verbatim in the release
 # history, where anyone who can run `helm get values` could read it back.
 #
 #   kubectl -n <namespace> create secret generic <release>-vnc \
@@ -51,7 +51,7 @@ tos:
   # Cache bucket for converted rrd artifacts; "off" disables it. Sharing dataverse-rerun's value keeps the
   # native session's cache consistent with the web viewer's.
   rrdArtifactsUrl: "off"
-  # The cache bucket's region; empty = `region` above. Same field as the dataverse-rerun chart's, so
+  # The cache bucket's region; empty = `region` above. Same field as the rerun chart's, so
   # a shared values file keeps both viewers pointed at the same bucket in the same region.
   rrdArtifactsRegion: ""
 

@@ -8,7 +8,7 @@ One image (`rerun-viewer-unified`) built from this repo, three modes selected by
 
 Both viewers support "Open from Volcengine TOS…" and "Open from Hugging Face…" (streaming LeRobot v2/v3, MCAP/file repos, single files).
 
-The same image builds and runs both **locally** (throttled defaults survive an 8 GB Docker Desktop VM) and in the **cloud / CI** (lift the throttles, point downloads at mirrors — see below). The cloud deployment is the `dataverse-rerun` Helm chart — ReRun (web viewer + catalog server) behind an APIG gateway — see [`helm/dataverse-rerun/`](helm/dataverse-rerun/README.md), plus [`helm/rerun-native-session/`](helm/rerun-native-session/README.md) for on-demand native-viewer sessions.
+The same image builds and runs both **locally** (throttled defaults survive an 8 GB Docker Desktop VM) and in the **cloud / CI** (lift the throttles, point downloads at mirrors — see below). The cloud deployment is the `rerun` Helm chart — ReRun (web viewer + catalog server) behind an APIG gateway — see [`helm/rerun/`](helm/rerun/README.md), plus [`helm/rerun-native-session/`](helm/rerun-native-session/README.md) for on-demand native-viewer sessions.
 
 ## Layout
 
@@ -19,9 +19,9 @@ The same image builds and runs both **locally** (throttled defaults survive an 8
 | `entrypoint.sh` | `MODE` dispatch: web renders `config.json` and the nginx site, then runs nginx; native starts Xvnc + websockify + the viewer; server runs the catalog. |
 | `nginx.conf` | Template of the web site, served under the URL base path `BASE_PATH` (empty = the origin root; see [URL layout](#url-layout-and-base-path)): static viewer + `config.json` + `downloads/` + WebDAV `PUT` on `rrd-cache/` (phase-2 write-back) + the catalog's plain-HTTP endpoints (`api/`, `catalog/`, `version`) proxied to the catalog server. |
 | `render-nginx-conf.sh` | Fills in `nginx.conf` (`BASE_PATH`, `CATALOG_UPSTREAM`) — run by `entrypoint.sh` at start, and usable offline to check a config. |
-| `helm/dataverse-rerun/` | The cloud deployment as one Helm chart: **ReRun** (web + catalog StatefulSet with a persistent volume) plus its APIG gateway — path-routed Ingress (`/` = viewer; with `web.basePath=/rerun` the whole ReRun site is the one route `/rerun`) and a dedicated gRPC route for the catalog. `helm install dataverse-rerun deploy/helm/dataverse-rerun -f <your-values>.yaml`. |
+| `helm/rerun/` | The cloud deployment as one Helm chart: **ReRun** (web + catalog StatefulSet with a persistent volume) plus its APIG gateway — path-routed Ingress (`/` = viewer; with `web.basePath=/rerun` the whole ReRun site is the one route `/rerun`) and a dedicated gRPC route for the catalog. `helm install dataverse-rerun deploy/helm/rerun -f <your-values>.yaml`. |
 | `helm/rerun-native-session/` | On-demand native-viewer session (one pod per user), started/torn down per session. |
-| `publish_charts.sh` | Packages **both** charts (`helm/dataverse-rerun/` and `helm/rerun-native-session/`) and pushes them to the Volcengine OCI registry. Registry coordinates and the robot account come from the environment (`HELM_REGISTRY_HOST`, `HELM_REGISTRY_NAMESPACE`, `HELM_REGISTRY_USERNAME`, `HELM_REGISTRY_PASSWORD`); `DRY_RUN=1` packages and lints without logging in, `CHARTS="<name>"` restricts it to one chart. |
+| `publish_charts.sh` | Packages **both** charts (`helm/rerun/` and `helm/rerun-native-session/`) and pushes them to the Volcengine OCI registry. Registry coordinates and the robot account come from the environment (`HELM_REGISTRY_HOST`, `HELM_REGISTRY_NAMESPACE`, `HELM_REGISTRY_USERNAME`, `HELM_REGISTRY_PASSWORD`); `DRY_RUN=1` packages and lints without logging in, `CHARTS="<name>"` restricts it to one chart. |
 | `novnc-paste-bridge.js` | Appended into noVNC's `ui.js` at build time so Cmd+V / Ctrl+V pastes into the native session in one step. |
 | `.env.example` | Non-secret settings: endpoint, region. Copy to `.env` (gitignored). |
 | `gen-ca-bundle.sh` | Exports macOS keychain certs so cargo can download deps behind a corporate TLS-intercepting proxy. Optional; skip on Linux / no proxy. |
@@ -196,7 +196,7 @@ Check the catalog logs for `auto-CORS` lines to see why the self-service path di
 
 `entrypoint.sh` reads AK/SK/token from docker/k8s secrets (`/run/secrets/*`), falling back to `TOS_ACCESS_KEY` / `TOS_SECRET_KEY` / `HF_TOKEN` env vars. In `web` mode these are baked into `/config.json` for the browser dialogs; in `native` and `server` modes they are exported into the viewer's environment.
 
-Two more optional secrets gate access to the browser-facing modes (see the auth commit / `helm/dataverse-rerun/README.md`):
+Two more optional secrets gate access to the browser-facing modes (see the auth commit / `helm/rerun/README.md`):
 
 - `web_htpasswd` (htpasswd format) — enables nginx Basic auth for the whole web mode, including `config.json`. Without it the site (and the default credentials) is readable by anyone who can reach it — fine locally, not on a public address. `/healthz` stays open for probes, and so do the catalog endpoints nginx forwards (`api/`, `catalog/`, `version` — the same exposure as when the gateway routed them to the catalog directly: `catalog/` checks its own bearer tokens, `api/` is tokenless by design).
 - `session_password` / `SESSION_PASSWORD` env — enables the VNC password prompt on native sessions.

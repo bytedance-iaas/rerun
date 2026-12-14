@@ -8,7 +8,7 @@ The native viewer runs on a virtual display inside the pod and reaches the brows
 it for the recordings the web viewer struggles with: multi-gigabyte files, where the data never has
 to leave the cloud.
 
-Prerequisite: the [`dataverse-rerun`](../dataverse-rerun/) chart is deployed **in the same namespace**. This
+Prerequisite: the [`rerun`](../rerun/) chart is deployed **in the same namespace**. This
 chart creates no Secret and no gateway — it reuses dataverse-rerun's credentials Secret and hangs its
 Ingress off dataverse-rerun's APIG gateway.
 
@@ -19,7 +19,7 @@ Ingress off dataverse-rerun's APIG gateway.
 # The session password comes from a Secret, so create that first:
 kubectl -n rerun create secret generic qian-vnc --from-literal=session_password=<password>
 
-# The values layout is a subset of the dataverse-rerun chart's, so pointing -f at the same values file
+# The values layout is a subset of the rerun chart's, so pointing -f at the same values file
 # carries over the image, the region and the credentials Secret name:
 helm install qian deploy/helm/rerun-native-session -n rerun \
     -f deploy/secrets/values-prod.yaml \
@@ -38,14 +38,14 @@ command the NOTES print after installing.
 
 ## What carries over from dataverse-rerun
 
-| Value | Comes from | If dataverse-rerun's release is not named `dataverse-rerun` |
+| Value | Comes from | If that release is not named `dataverse-rerun` |
 |---|---|---|
 | `image.rerun` | the same field in dataverse-rerun's values | — |
 | `tos.region`, `tos.rrdArtifactsUrl`, `catalog.hfEndpoint` | the same fields | — |
 | `secrets.existingSecret` | dataverse-rerun's credentials Secret | set it to the actual Secret name |
 | `ingress.className` | the class dataverse-rerun's gateway declares | dataverse-rerun's install notes print it (`class …`); with `apig.create=true` it is `<release>-apig` |
 
-Fields dataverse-rerun has and this chart does not use (`apig.*`, `catalog.storage` and the rest) are simply ignored, which is what makes sharing one values file work.
+Fields the rerun chart has and this one does not use (`apig.*`, `catalog.storage` and the rest) are simply ignored, which is what makes sharing one values file work.
 
 Like dataverse-rerun, the TOS endpoint is derived from `tos.region`
 (`https://tos-s3-<region>.ivolces.com`, the internal one — the session runs inside the cloud).
