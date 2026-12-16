@@ -13,6 +13,13 @@
   <a href="https://discord.gg/Gcm8BbTaAj">                              <img alt="Rerun Discord"  src="https://img.shields.io/discord/1062300748202921994?label=Rerun%20Discord"> </a>
 </h3>
 
+## Volcengine Physical AI Kit <!-- NOLINT -->
+
+This repository is a customized edition of Rerun for the Volcengine Physical AI Kit.
+
+* **v2** (2026-12-15) — [Release notes](docs/release/release-notes-v2.zh.md) (in Chinese)
+* **v1** (2026-08-31) — [Release notes](docs/release/release-notes-v1.zh.md) (in Chinese)
+
 # The data layer for physical AI
 
 Log, query, visualize, and stream to training on shared columnar storage built for multimodal data.

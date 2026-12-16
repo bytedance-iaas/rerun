@@ -196,7 +196,7 @@ Check the catalog logs for `auto-CORS` lines to see why the self-service path di
 
 `entrypoint.sh` reads AK/SK/token from docker/k8s secrets (`/run/secrets/*`), falling back to `TOS_ACCESS_KEY` / `TOS_SECRET_KEY` / `HF_TOKEN` env vars. In `web` mode these are baked into `/config.json` for the browser dialogs; in `native` and `server` modes they are exported into the viewer's environment.
 
-Two more optional secrets gate access to the browser-facing modes (see the auth commit / `helm/rerun/README.md`):
+Two more optional secrets gate access to the browser-facing modes (see the auth commit / `helm/rerun/HELM-CLI.md`):
 
 - `web_htpasswd` (htpasswd format) — enables nginx Basic auth for the whole web mode, including `config.json`. Without it the site (and the default credentials) is readable by anyone who can reach it — fine locally, not on a public address. `/healthz` stays open for probes, and so do the catalog endpoints nginx forwards (`api/`, `catalog/`, `version` — the same exposure as when the gateway routed them to the catalog directly: `catalog/` checks its own bearer tokens, `api/` is tokenless by design).
 - `session_password` / `SESSION_PASSWORD` env — enables the VNC password prompt on native sessions.

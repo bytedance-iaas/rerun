@@ -399,7 +399,7 @@ helm install rerun deploy/helm/rerun -n $DATAVERSE_NS \
 - **release 名也变了**,所以从它派生的对象跟着改名:web 的 Ingress、catalog 的 gRPC Service,以及 `apig.create=true` 时的 `APIGInstance`(`<旧 release>-web` → `rerun-web`,其余同理);
 - values 文件里删掉旧的 `image.curator`、`curator.*`、`vllm.*`、`web.daftUrl`;
 - **想保住原来的公网域名**,在 values 的 `apig` 段显式写旧的 host(`dataverse-rerun-web.apig.internal`,0.3.0 那版 chart 是 `dataverse-web.apig.internal`):每个 host 各自对应一个托管域名,host 一变域名就变。`secrets.existingSecret` 继续指向原来的 Secret 名;
-- 卸载到安装之间服务不可用;完整说明见 chart README 的 "Migrating from an earlier name" 一节。
+- 卸载到安装之间服务不可用;完整说明见 chart 的 `HELM-CLI.md` 里 "Migrating from an earlier name" 一节。
 
 改密钥(密钥在集群 Secret 里,不归 helm 管;chart 看不到内容,改完必须手动重启生效)。
 用 `kubectl patch` 只改要改的 key,**其他 key 原样保留** —— 千万不要重跑 2.2 的 create 命令覆盖写:整个部署的密钥都在这一个 Secret 里,覆盖写会把没列出的 key(尤其 `server_token_secret`)一并抹掉,catalog 认证会当场失效、所有已发 token 作废。
