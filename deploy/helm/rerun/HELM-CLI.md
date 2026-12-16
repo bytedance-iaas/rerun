@@ -1,4 +1,4 @@
-# Dataverse ReRun chart
+# ReRun chart
 
 Helm packaging of the always-on ReRun cloud deployment, plus its public entry point:
 
@@ -22,7 +22,7 @@ stays readable to anyone who can run `helm get values`:
 ```bash
 kubectl create namespace rerun
 
-kubectl -n rerun create secret generic dataverse-rerun-secrets \
+kubectl -n rerun create secret generic rerun-secrets \
     --from-literal=server_token_secret="$(openssl rand -base64 32)" \
     --from-literal=web_htpasswd="<user>:$(openssl passwd -apr1)"   # prompts for the password
 ```
@@ -37,9 +37,9 @@ deployment pair, so leave it out only when those can wait.
 Then install, naming that Secret rather than its contents:
 
 ```bash
-helm install dataverse-rerun deploy/helm/dataverse-rerun -n rerun \
+helm install rerun deploy/helm/rerun -n rerun \
   --set image.rerun=<registry>/rerun:<tag> \
-  --set secrets.existingSecret=dataverse-rerun-secrets \
+  --set secrets.existingSecret=rerun-secrets \
   --set apig.existingId=<gateway instance id>
 ```
 
@@ -48,7 +48,7 @@ has no default the chart could guess, so a missing one fails at render time rath
 something broken. The full step-by-step, including how to find the gateway id, is in
 [`docs/release/02-deploy.md`](../../../docs/release/02-deploy.md).
 
-**Name the release `dataverse-rerun`.** Object names derive from it, and it is what the documentation,
+**Name the release `rerun`.** Object names derive from it, and it is what the documentation,
 the deployment guide and the `rerun-native-session` chart's defaults assume. The one exception is
 the ReRun workload itself, which is always `rerun-cloud` — its pod is `rerun-cloud-0` and its disk
 `server-data-rerun-cloud-0` regardless of the release name.
@@ -140,7 +140,7 @@ apig:
   subnetIds:
     - subnet-xxxxxxxxxxxxxxxxxxxxx       # availability zone A, in this cluster's VPC
     - subnet-yyyyyyyyyyyyyyyyyyyyy       # availability zone B
-  host: dataverse-rerun-web.apig.internal  # internal placeholder, unique per gateway
+  host: rerun-web.apig.internal  # internal placeholder, unique per gateway
 ```
 
 The gateway is replicated for HA, so two subnets in **different availability zones** let the
@@ -152,7 +152,7 @@ LoadBalancer Service in the cluster.
 One install is enough; there is nothing to feed back. Provisioning takes a few minutes:
 
 ```bash
-kubectl get apiginstance dataverse-rerun-apig -n rerun
+kubectl get apiginstance rerun-apig -n rerun
 ```
 
 Once it reports `Running`, its id appears in `status.id` and the Ingresses pick the gateway up by
@@ -185,7 +185,7 @@ apig:
   enabled: true
   create: false
   existingId: gd9xxxxxxxxxxxxxxxxxx      # instance id from the APIG console
-  host: dataverse-rerun-web.apig.internal  # must not collide with a host already on it
+  host: rerun-web.apig.internal  # must not collide with a host already on it
 ```
 
 The gateway's ingress class is looked up in the cluster by that id at install time (a wrong id
@@ -228,7 +228,7 @@ version or later). An older image keeps serving at `/`, which the `/rerun` route
 
 ## Upgrades and configuration changes
 
-`helm upgrade dataverse-rerun deploy/helm/dataverse-rerun -n rerun -f …` is all it takes.
+`helm upgrade rerun deploy/helm/rerun -n rerun -f …` is all it takes.
 
 **Rotated credentials do not roll anything.** The chart cannot see inside a Secret it did not
 create, so editing one changes nothing until the pods restart:
@@ -259,12 +259,21 @@ region-wide gateway wildcard).
 
 **Selector labels are immutable.** Changing them means deleting and recreating the StatefulSet.
 
-## Migrating from the `dataverse` chart
+## Migrating from an earlier name
 
-Up to 0.3.0 this chart was called `dataverse` and bundled the curation console (and an optional
-vLLM for it). The console is a product of its own now, deployed separately; this chart is ReRun
-alone. The selector labels carry the chart name and are immutable, so an existing `dataverse`
-release cannot be upgraded in place — uninstall it and install `dataverse-rerun`:
+The chart and the release it installs are both called `rerun`. Up to 0.3.0 the chart was called
+`dataverse` and bundled the curation console (and an optional vLLM for it); the console is a
+product of its own now, deployed separately, and this chart is ReRun alone. Through 0.4.0 chart
+and release were `dataverse-rerun`.
+
+The selector labels carry the chart name and are immutable, so a release installed under either
+earlier name cannot be upgraded in place — uninstall it and install again. Coming from
+`dataverse-rerun`, only steps 3 and 4 apply; coming from `dataverse`, all of them do.
+
+The release name moved too, so the objects derived from it are renamed: the web Ingress, the
+catalog's gRPC Service and, with `apig.create=true`, the `APIGInstance` (`<old release>-web` →
+`rerun-web`, and so on). The StatefulSet, its Services and both disks are named `rerun-cloud…`
+whatever the release is called, so they are untouched.
 
 1. Make sure the console runs from its own deployment. ⚠️ `helm uninstall` removes every object
    the old release rendered — by kind and name, without checking who uses it today. If the
@@ -279,12 +288,14 @@ release cannot be upgraded in place — uninstall it and install `dataverse-reru
 2. Remove from the values file what this chart no longer reads: `image.curator`, `curator.*`,
    `vllm.*` and `web.daftUrl`. (Left in, they are ignored.) The Secret is yours and stays as it is
    — `curator_master_key` and `ark_api_key` are simply no longer read.
-3. `helm uninstall dataverse -n <namespace>`. The catalog's disk `server-data-rerun-cloud-0`
-   stays. A gateway the old release provisioned (`apig.create=true`) goes with it unless
-   `apig.retainOnDelete=true` was already part of that release.
-4. `helm install dataverse-rerun … -f <values>`. The ReRun workload is named `rerun-cloud`
+3. `helm uninstall <old release> -n <namespace>` — `dataverse` or `dataverse-rerun`. The
+   catalog's disk `server-data-rerun-cloud-0` stays. A gateway the old release provisioned
+   (`apig.create=true`) goes with it unless `apig.retainOnDelete=true` was already part of that
+   release.
+4. `helm install rerun … -f <values>`. The ReRun workload is named `rerun-cloud`
    whatever the release is called, so it binds the same disk again. To keep the public domain,
-   set `apig.host` to the host the old release used (`dataverse-web.apig.internal` by default) —
+   set `apig.host` to the host the old release used (`dataverse-rerun-web.apig.internal`, or
+   `dataverse-web.apig.internal` from the 0.3.0 chart) —
    the default now derives from the new release name, and a new host means a new domain.
 
 The viewer no longer links to the console (no Diagnose buttons, no "Curate data" card) and no

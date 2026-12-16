@@ -11,7 +11,7 @@
 #    values in a separate, gitignored file installed with `-f values-prod.yaml`. Helm stores values
 #    verbatim in the release history, where anyone who can run `helm get values` can read them.
 
-# Object names come from the RELEASE name — call the release `dataverse-rerun` and everything
+# Object names come from the RELEASE name — call the release `rerun` and everything
 # matches the names used throughout the deployment guide. The ReRun workload is the one exception:
 # its StatefulSet, pod (rerun-cloud-0), Services and PVC (server-data-rerun-cloud-0) are always
 # named `rerun-cloud`.
@@ -66,7 +66,7 @@ secrets:
   # produce — the signing key is plain randomness, so the whole Secret can be created before the
   # first install:
   #
-  #   kubectl -n <namespace> create secret generic dataverse-rerun-secrets \
+  #   kubectl -n <namespace> create secret generic rerun-secrets \
   #       --from-literal=server_token_secret="$(openssl rand -base64 32)" \
   #       --from-literal=web_htpasswd="<user>:$(openssl passwd -apr1)"
   #
