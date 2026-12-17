@@ -109,7 +109,7 @@ secrets:
   #    `kubectl rollout restart` afterwards, or the old values stay live.
   # ⚠️ To update single keys later, `kubectl patch secret … -p '{"stringData":{…}}'` — a
   #    re-created Secret drops every key the create command does not list.
-  existingSecret: ""
+  existingSecret: "rerun-secrets"
 
 # The web viewer container: nginx serving the wasm viewer plus the browser's /config.json.
 web:
@@ -182,7 +182,7 @@ catalog:
   #    on an existing release makes `helm upgrade` fail, and `helm uninstall` deliberately leaves
   #    the PVC (server-data-rerun-cloud-0) behind — delete it by hand to reclaim the disk.
   storage:
-    className: ebs-essd
+    className: ebs-ssd
     size: 100Gi
 
   resources:
